@@ -170,11 +170,12 @@
 
 <!-- Login -->
 <section id="scrLogin" class="screen hidden">
-  <div class="login-wrap" id="whoWrap">
-    <h1 class="login-title">Who's this?</h1>
-    <div id="whoList" style="display:flex;flex-direction:column;gap:12px"></div>
+  <div class="login-wrap hidden" id="whoWrap">
+    <h1 class="login-title">Whose phone is this?</h1>
+    <button class="who" id="whoTeen">Jaden</button>
+    <button class="who" id="whoParent">Mom or Dad</button>
   </div>
-  <div class="login-wrap hidden" id="pinWrap">
+  <div class="login-wrap" id="pinWrap">
     <div class="pin-name" id="pinName"></div>
     <div class="dots" id="dots"></div>
     <div class="pad" id="pad"></div>
@@ -261,8 +262,9 @@
       <button class="soft" id="sAddDest" style="width:100%;margin-top:12px">+ Add place</button>
       <div class="section-label">Account</div>
       <div class="list">
-        <div class="item"><div class="main"><div class="title" id="sWho"></div><div class="meta">Signed in</div></div></div>
-        <button class="item" id="sSignOut"><div class="main"><div class="title" style="color:var(--danger)">Sign out</div></div></button>
+        <button class="item" id="sPin"><div class="main"><div class="title">Change family passcode</div><div class="meta">Every phone will need the new one</div></div></button>
+        <button class="item" id="sSwitch"><div class="main"><div class="title">Switch to Jaden’s view</div><div class="meta">For setting up his phone</div></div></button>
+        <button class="item" id="sSignOut"><div class="main"><div class="title" style="color:var(--danger)">Lock app on this phone</div></div></button>
       </div>
       <p class="linkish" style="font-size:13px;text-align:center">Gas price: EIA weekly average for regular gas in the Midwest region (includes Iowa), averaged over the month. Routes: OpenStreetMap / OSRM.</p>
     </div>
@@ -282,14 +284,10 @@
    CONFIG
    ===================================================================== */
 const CONFIG = {
-  SUPABASE_URL: 'https://YOUR-PROJECT-REF.supabase.co',
-  SUPABASE_ANON_KEY: 'YOUR-PUBLISHABLE-KEY',
-  // Login emails (password = 6-digit PIN). Must match Supabase Auth users.
-  FAMILY: [
-    { name: 'Jaden', email: 'jaden.gas@example.com' },
-    { name: 'Chris', email: 'chris.gas@example.com' },
-    { name: 'Annie', email: 'annie.gas@example.com' },
-  ],
+  SUPABASE_URL: 'https://svaozzitkajgqzacldur.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_scbeO9M_PR8Zvkh-1nbheA_lZLwl31b',
+  // One shared family login; the passcode is its password.
+  FAMILY_EMAIL: 'family.gas@example.com',
   PIN_LENGTH: 6,
   NEAR_SAVED_MI: 0.25,   // GPS within this of a saved place → use that place
   NEAR_HOME_MI: 0.3,     // GPS this close to home → treat as unknown (he logged before leaving)
@@ -416,7 +414,7 @@ async function resolvePrice(month, row, persist) {
     if (persist && state.teen) {
       const up = { teen_id: state.teen.id, month, gas_price: data.price, price_source: 'auto',
                    price_weeks: data.weeks, mpg: state.settings.mpg, updated_at: new Date().toISOString() };
-      const { error: e2 } = await sb.from('months').upsert(up, { onConflict: 'teen_id,month' });
+      const { error: e2 } = await sb.from('gas_months').upsert(up, { onConflict: 'teen_id,month' });
       if (e2) console.warn(e2);
     }
     return { price: Number(data.price), weeks: data.weeks, source: 'auto', estimate: !!data.estimate };
@@ -465,69 +463,79 @@ function makeIcon(size) {
 /* =====================================================================
    Boot + auth
    ===================================================================== */
+const ROLE_KEY = 'gas-payback-role';
+function savedRole() { try { return localStorage.getItem(ROLE_KEY); } catch { return null; } }
+function setRole(r) { try { r ? localStorage.setItem(ROLE_KEY, r) : localStorage.removeItem(ROLE_KEY); } catch {} }
+
 async function boot() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return showLogin();
   try {
-    const { data: me, error } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+    const { data: people, error } = await sb.from('gas_profiles').select('*');
     if (error) throw error;
-    if (!me) { toast('No profile set up for this login yet.'); await sb.auth.signOut(); return showLogin(); }
-    state.me = me;
+    if (!people?.length) { toast('This login isn’t set up for Gas Payback.'); await sb.auth.signOut(); return showLogin(); }
+    state.teen = people.find((p) => p.role === 'teen') || null;
+    const role = savedRole();
+    if (role !== 'teen' && role !== 'parent') return showRolePicker();
     await loadShared();
-    if (me.role === 'teen') { state.teen = me; show('scrTeen'); initTeen(); await refreshTeen(); }
-    else {
-      const { data: teen } = await sb.from('profiles').select('*').eq('role', 'teen').limit(1).maybeSingle();
-      state.teen = teen; show('scrParent'); initParent(); await refreshParent();
+    if (role === 'teen') {
+      if (!state.teen) throw new Error('No teen set up');
+      state.me = state.teen; show('scrTeen'); initTeen(); await refreshTeen();
+    } else {
+      state.me = { id: null, display_name: 'Parent', role: 'parent' };
+      show('scrParent'); initParent(); await refreshParent();
     }
   } catch (e) { fail(e); showLogin(); }
 }
 
-function showLogin() {
+function showRolePicker() {
   show('scrLogin');
-  $('whoWrap').classList.remove('hidden'); $('pinWrap').classList.add('hidden');
-  $('whoList').innerHTML = CONFIG.FAMILY.map((f, i) => `<button class="who" data-i="${i}">${esc(f.name)}</button>`).join('');
-  $('whoList').querySelectorAll('.who').forEach((b) => b.onclick = () => showPin(CONFIG.FAMILY[+b.dataset.i]));
+  $('pinWrap').classList.add('hidden'); $('whoWrap').classList.remove('hidden');
+  $('whoTeen').onclick = () => { setRole('teen'); show('scrLoading'); boot(); };
+  $('whoParent').onclick = () => { setRole('parent'); show('scrLoading'); boot(); };
 }
 
-function showPin(person) {
-  let pin = ''; let busy = false;
+function switchRole() { setRole(null); closeSheet(); location.reload(); }
+
+function showLogin() {
+  show('scrLogin');
   $('whoWrap').classList.add('hidden'); $('pinWrap').classList.remove('hidden');
-  $('pinName').textContent = `Hi ${person.name} — enter your PIN`;
+  let pin = ''; let busy = false;
+  $('pinName').textContent = 'Enter family passcode';
   const drawDots = () => {
     $('dots').innerHTML = Array.from({ length: CONFIG.PIN_LENGTH }, (_, i) => `<div class="dot ${i < pin.length ? 'on' : ''}"></div>`).join('');
   };
-  const keys = ['1','2','3','4','5','6','7','8','9','back','0','del'];
+  const keys = ['1','2','3','4','5','6','7','8','9','','0','del'];
   $('pad').innerHTML = keys.map((k) =>
-    k === 'back' ? `<button class="key text" data-k="back">Back</button>` :
-    k === 'del'  ? `<button class="key text" data-k="del">⌫</button>` :
-                   `<button class="key" data-k="${k}">${k}</button>`).join('');
+    k === ''    ? `<span></span>` :
+    k === 'del' ? `<button class="key text" data-k="del">⌫</button>` :
+                  `<button class="key" data-k="${k}">${k}</button>`).join('');
   drawDots();
   $('pad').querySelectorAll('.key').forEach((b) => b.onclick = async () => {
     if (busy) return;
     const k = b.dataset.k;
-    if (k === 'back') return showLogin();
     if (k === 'del') { pin = pin.slice(0, -1); return drawDots(); }
     if (pin.length >= CONFIG.PIN_LENGTH) return;
     pin += k; drawDots();
     if (pin.length === CONFIG.PIN_LENGTH) {
       busy = true;
-      const { error } = await sb.auth.signInWithPassword({ email: person.email, password: pin });
+      const { error } = await sb.auth.signInWithPassword({ email: CONFIG.FAMILY_EMAIL, password: pin });
       busy = false;
       if (error) {
         pin = ''; drawDots();
         $('dots').classList.remove('shake'); void $('dots').offsetWidth; $('dots').classList.add('shake');
-        toast(error.message.includes('Invalid') ? 'Wrong PIN' : error.message);
+        toast(error.message.includes('Invalid') ? 'Wrong passcode' : error.message);
       } else { show('scrLoading'); boot(); }
     }
   });
 }
 
-async function signOut() { await sb.auth.signOut(); location.reload(); }
+async function signOut() { setRole(null); await sb.auth.signOut(); location.reload(); }
 
 async function loadShared() {
   const [s, d] = await Promise.all([
-    sb.from('settings').select('*').eq('id', 1).maybeSingle(),
-    sb.from('destinations').select('*').eq('active', true).order('sort_order').order('name'),
+    sb.from('gas_settings').select('*').eq('id', 1).maybeSingle(),
+    sb.from('gas_destinations').select('*').eq('active', true).order('sort_order').order('name'),
   ]);
   if (s.error) throw s.error; if (d.error) throw d.error;
   state.settings = s.data || state.settings;
@@ -550,8 +558,10 @@ function initTeen() {
   $('tNote').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
   $('tMenu').onclick = () => openSheet(`
     <h2>${esc(state.me.display_name)}</h2>
-    <button class="primary" id="shSignOut" style="background:var(--danger);color:#fff">Sign out</button>
+    <button class="soft" id="shSwitch" style="width:100%">Switch to parent view</button>
+    <button class="primary" id="shSignOut" style="background:var(--danger);color:#fff">Lock app</button>
     <button class="soft" id="shClose" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
+      root.querySelector('#shSwitch').onclick = switchRole;
       root.querySelector('#shSignOut').onclick = signOut;
       root.querySelector('#shClose').onclick = closeSheet;
     });
@@ -585,8 +595,8 @@ async function refreshTeen() {
   const key = monthKey();
   try {
     const [t, m] = await Promise.all([
-      sb.from('trips').select('*').eq('driver_id', state.me.id).eq('month', key).order('trip_at', { ascending: false }),
-      sb.from('months').select('*').eq('teen_id', state.me.id).eq('month', key).maybeSingle(),
+      sb.from('gas_trips').select('*').eq('driver_id', state.me.id).eq('month', key).order('trip_at', { ascending: false }),
+      sb.from('gas_months').select('*').eq('teen_id', state.me.id).eq('month', key).maybeSingle(),
     ]);
     if (t.error) throw t.error;
     state.trips = t.data || []; state.monthRow = m.data || null;
@@ -655,11 +665,11 @@ async function logPersonal() {
         } else if (h && haversine(h, pos) > CONFIG.NEAR_HOME_MI) {
           setLogging(true, 'Measuring…');
           const [miles, label] = await Promise.all([roundTripFromHome(pos), reverseLabel(pos)]);
-          row.miles = miles; row.destination_label = label;
+          row.miles = miles; row.destination_label = label; row.source = 'gps';
         }
       }
     }
-    const { data, error } = await sb.from('trips').insert(row).select().single();
+    const { data, error } = await sb.from('gas_trips').insert(row).select().single();
     if (error) throw error;
     afterLog(data);
   } catch (e) { fail(e); }
@@ -672,7 +682,7 @@ async function logErrand() {
   try {
     const note = $('tNote').value.trim() || null;
     const dest = state.dests.find((d) => d.id === state.selectedDest);
-    const { data, error } = await sb.from('trips')
+    const { data, error } = await sb.from('gas_trips')
       .insert({ driver_id: state.me.id, kind: 'errand', note, destination_id: dest?.id || null })
       .select().single();
     if (error) throw error;
@@ -688,7 +698,7 @@ function afterLog(trip) {
     : trip.source === 'default' ? 'Logged — parents will set the miles'
     : `Logged · ${mi(trip.miles)}${c != null ? ' · ~' + money(c) : ''}`;
   toast(msg, 'Undo', async () => {
-    const { error } = await sb.from('trips').delete().eq('id', trip.id);
+    const { error } = await sb.from('gas_trips').delete().eq('id', trip.id);
     if (error) return fail(error);
     state.trips = state.trips.filter((t) => t.id !== trip.id); renderTeen(); toast('Removed');
   }, 7000);
@@ -701,7 +711,7 @@ async function loadHistory(listEl, isParent) {
   const driverId = isParent ? state.teen?.id : state.me.id;
   if (!driverId) return;
   listEl.innerHTML = `<div class="empty">Loading…</div>`;
-  let q = sb.from('monthly_summary').select('*').eq('driver_id', driverId).order('month', { ascending: false });
+  let q = sb.from('gas_monthly_summary').select('*').eq('driver_id', driverId).order('month', { ascending: false });
   if (!isParent) q = q.neq('month', monthKey());
   const { data, error } = await q;
   if (error) return fail(error);
@@ -728,7 +738,6 @@ async function loadHistory(listEl, isParent) {
    ===================================================================== */
 let parentWired = false;
 function initParent() {
-  $('sWho').textContent = state.me.display_name;
   if (parentWired) return; parentWired = true;
   document.querySelectorAll('.tab').forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
   $('pPrev').onclick = () => { state.viewMonth = shiftMonth(state.viewMonth, -1); refreshParentMonth(); };
@@ -738,6 +747,8 @@ function initParent() {
   $('pGas').onclick = openPriceSheet;
   $('pAdd').onclick = () => openTripSheet(null);
   $('sSignOut').onclick = signOut;
+  $('sPin').onclick = openPinSheet;
+  $('sSwitch').onclick = switchRole;
   $('sHomeSet').onclick = setHome;
   $('sMpg').onchange = () => saveSetting({ mpg: Math.max(1, Number($('sMpg').value || 25)) }, 'MPG saved');
   $('sDefMiles').onchange = () => saveSetting({ default_miles: Math.max(0, Number($('sDefMiles').value || 0)) }, 'Saved');
@@ -767,8 +778,8 @@ async function refreshParentMonth() {
   if (!state.teen) { $('pTrips').innerHTML = `<div class="empty">No teen profile found.</div>`; return; }
   try {
     const [t, m] = await Promise.all([
-      sb.from('trips').select('*').eq('driver_id', state.teen.id).eq('month', state.viewMonth).order('trip_at', { ascending: false }),
-      sb.from('months').select('*').eq('teen_id', state.teen.id).eq('month', state.viewMonth).maybeSingle(),
+      sb.from('gas_trips').select('*').eq('driver_id', state.teen.id).eq('month', state.viewMonth).order('trip_at', { ascending: false }),
+      sb.from('gas_months').select('*').eq('teen_id', state.teen.id).eq('month', state.viewMonth).maybeSingle(),
     ]);
     if (t.error) throw t.error;
     state.pTrips = t.data || []; state.pMonthRow = m.data || null;
@@ -823,7 +834,7 @@ async function togglePaid() {
   try {
     if (row?.paid) {
       if (!confirm(`Mark ${monthLabel(month)} as not paid?`)) return;
-      const { error } = await sb.from('months').update({ paid: false, paid_amount: null, paid_at: null, paid_by: null })
+      const { error } = await sb.from('gas_months').update({ paid: false, paid_amount: null, paid_at: null })
         .eq('teen_id', state.teen.id).eq('month', month);
       if (error) throw error;
       toast('Marked not paid');
@@ -831,9 +842,9 @@ async function togglePaid() {
       const { owed, mpg } = parentTotals();
       if (owed == null) return toast('Need a gas price first');
       const p = state.pPrice;
-      const { error } = await sb.from('months').upsert({
+      const { error } = await sb.from('gas_months').upsert({
         teen_id: state.teen.id, month, paid: true, paid_amount: owed, paid_at: new Date().toISOString(),
-        paid_by: state.me.id, mpg, gas_price: p.price, price_source: p.source === 'manual' ? 'manual' : 'auto',
+        mpg, gas_price: p.price, price_source: p.source === 'manual' ? 'manual' : 'auto',
         price_weeks: p.weeks || 0, updated_at: new Date().toISOString(),
       }, { onConflict: 'teen_id,month' });
       if (error) throw error;
@@ -864,7 +875,7 @@ function openPriceSheet() {
     q('#gSave').onclick = async () => {
       const v = Number(q('#gPrice').value);
       if (!(v > 0)) return toast('Enter a price');
-      const { error } = await sb.from('months').upsert({
+      const { error } = await sb.from('gas_months').upsert({
         teen_id: state.teen.id, month: state.viewMonth, gas_price: v, price_source: 'manual',
         price_weeks: 0, mpg: state.settings.mpg, updated_at: new Date().toISOString(),
       }, { onConflict: 'teen_id,month' });
@@ -873,7 +884,7 @@ function openPriceSheet() {
     };
     q('#gAuto').onclick = async () => {
       if (state.pMonthRow) {
-        const { error } = await sb.from('months').update({ price_source: 'auto' })
+        const { error } = await sb.from('gas_months').update({ price_source: 'auto' })
           .eq('teen_id', state.teen.id).eq('month', state.viewMonth);
         if (error) return fail(error);
       }
@@ -897,7 +908,7 @@ function openTripSheet(trip) {
     <div class="field"><label>Look up miles by address (optional)</label>
       <div class="inline"><input class="input" id="fAddr" placeholder="Address"><button class="soft" id="fCalc">Calc</button></div></div>
     <div class="field"><label>Round-trip miles</label><input class="input" id="fMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${t.miles !== '' && t.miles != null ? Number(t.miles).toFixed(1) : ''}" placeholder="${Number(state.settings.default_miles).toFixed(1)}">
-      ${trip?.source ? `<div class="hint">Logged by ${esc({ saved: 'saved place', gps: 'GPS', default: 'default (no location)', manual: 'parent' }[trip.source] || trip.source)}</div>` : ''}</div>
+      ${trip?.source ? `<div class="hint">Logged by ${esc({ saved: 'saved place', gps: 'GPS', default: 'default (no location)', manual: 'parent entry' }[trip.source] || trip.source)}</div>` : ''}</div>
     <div class="field"><label>When</label><input class="input" id="fWhen" type="datetime-local" value="${toLocalInput(t.trip_at)}"></div>
     <div class="field"><label>Note</label><input class="input" id="fNote" maxlength="200" value="${esc(t.note || '')}"></div>
     <div class="sheet-actions">
@@ -940,8 +951,8 @@ function openTripSheet(trip) {
       }
       try {
         const res = isNew
-          ? await sb.from('trips').insert({ ...row, driver_id: state.teen.id })
-          : await sb.from('trips').update(row).eq('id', t.id);
+          ? await sb.from('gas_trips').insert({ ...row, driver_id: state.teen.id })
+          : await sb.from('gas_trips').update(row).eq('id', t.id);
         if (res.error) throw res.error;
         closeSheet(); toast(isNew ? 'Trip added' : 'Saved');
         state.viewMonth = monthKey(when); await refreshParentMonth();
@@ -949,7 +960,7 @@ function openTripSheet(trip) {
     };
     if (!isNew) q('#fDel').onclick = async () => {
       if (!confirm('Delete this trip?')) return;
-      const { error } = await sb.from('trips').delete().eq('id', t.id);
+      const { error } = await sb.from('gas_trips').delete().eq('id', t.id);
       if (error) return fail(error);
       closeSheet(); toast('Trip deleted'); await refreshParentMonth();
     };
@@ -973,7 +984,7 @@ function renderSettings() {
 }
 
 async function saveSetting(patch, msg) {
-  const { error } = await sb.from('settings').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', 1);
+  const { error } = await sb.from('gas_settings').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', 1);
   if (error) return fail(error);
   Object.assign(state.settings, patch); toast(msg, null, null, 1500);
 }
@@ -983,13 +994,13 @@ async function setHome() {
   $('sHomeSet').disabled = true; $('sHomeSet').textContent = '…';
   try {
     const g = await geocode(addr);
-    const { error } = await sb.from('settings').update({ home_address: addr, home_lat: g.lat, home_lng: g.lng, updated_at: new Date().toISOString() }).eq('id', 1);
+    const { error } = await sb.from('gas_settings').update({ home_address: addr, home_lat: g.lat, home_lng: g.lng, updated_at: new Date().toISOString() }).eq('id', 1);
     if (error) throw error;
     Object.assign(state.settings, { home_address: addr, home_lat: g.lat, home_lng: g.lng });
     // Re-measure saved places from the new home
     for (const d of state.dests.filter((x) => x.lat != null && x.lng != null)) {
       const miles = await roundTripFromHome({ lat: d.lat, lng: d.lng });
-      await sb.from('destinations').update({ round_trip_miles: miles }).eq('id', d.id);
+      await sb.from('gas_destinations').update({ round_trip_miles: miles }).eq('id', d.id);
       d.round_trip_miles = miles;
     }
     $('pSetupNote').classList.add('hidden');
@@ -1035,16 +1046,42 @@ function openDestSheet(dest) {
           round_trip_miles: Math.max(0, Number(q('#dMiles').value || 0)),
         };
         if (isNew) row.sort_order = state.dests.reduce((m, x) => Math.max(m, x.sort_order || 0), 0) + 1;
-        const res = isNew ? await sb.from('destinations').insert(row) : await sb.from('destinations').update(row).eq('id', dest.id);
+        const res = isNew ? await sb.from('gas_destinations').insert(row) : await sb.from('gas_destinations').update(row).eq('id', dest.id);
         if (res.error) throw res.error;
         await loadShared(); closeSheet(); renderSettings(); toast(isNew ? 'Place added' : 'Saved');
       } catch (e) { fail(e); }
     };
     if (!isNew) q('#dDel').onclick = async () => {
       if (!confirm('Remove this place? Past trips keep their miles.')) return;
-      const { error } = await sb.from('destinations').update({ active: false }).eq('id', dest.id);
+      const { error } = await sb.from('gas_destinations').update({ active: false }).eq('id', dest.id);
       if (error) return fail(error);
       await loadShared(); closeSheet(); renderSettings();
+    };
+  });
+}
+
+/* ---------- Change PIN ---------- */
+function openPinSheet() {
+  const n = CONFIG.PIN_LENGTH;
+  openSheet(`
+    <h2>Change family passcode</h2>
+    <div class="field"><label>New ${n}-digit passcode</label>
+      <input class="input" id="pin1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="${n}" autocomplete="new-password"></div>
+    <div class="field"><label>Type it again</label>
+      <input class="input" id="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="${n}" autocomplete="new-password"></div>
+    <button class="primary" id="pinSave">Save passcode</button>
+    <button class="soft" id="pinCancel" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
+    const q = (s) => root.querySelector(s);
+    q('#pinCancel').onclick = closeSheet;
+    q('#pinSave').onclick = async () => {
+      const a = q('#pin1').value, b = q('#pin2').value;
+      if (!new RegExp(`^\\d{${n}}$`).test(a)) return toast(`Passcode must be ${n} digits`);
+      if (a !== b) return toast('Passcodes don’t match');
+      q('#pinSave').disabled = true;
+      const { error } = await sb.auth.updateUser({ password: a });
+      q('#pinSave').disabled = false;
+      if (error) return fail(error);
+      closeSheet(); toast('Passcode updated');
     };
   });
 }

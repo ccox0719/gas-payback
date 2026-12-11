@@ -1,19 +1,24 @@
 -- =====================================================================
--- Gas Payback v2 — mileage-based. Supabase schema + row-level security
--- Fresh install: run once in a NEW project (SQL Editor → Run).
+-- Gas Payback — Supabase schema (shared personal project, gas_ prefix)
+-- Access model: ONE shared family login (passcode = password). Every row is
+-- readable/writable only by accounts listed in gas_access. Jaden vs parent
+-- view is chosen per device in the app (minimal protection by design).
 -- Owed per month = personal miles ÷ MPG × that month's average gas price
 -- =====================================================================
 
--- ---------- Tables ----------------------------------------------------
+create table if not exists public.gas_access (
+  user_id    uuid primary key references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
 
-create table if not exists public.profiles (
-  id           uuid primary key references auth.users(id) on delete cascade,
+create table if not exists public.gas_profiles (
+  id           uuid primary key default gen_random_uuid(),
   display_name text not null,
   role         text not null check (role in ('parent','teen')),
   created_at   timestamptz not null default now()
 );
 
-create table if not exists public.settings (
+create table if not exists public.gas_settings (
   id            int primary key default 1 check (id = 1),
   home_address  text,
   home_lat      double precision,
@@ -22,10 +27,9 @@ create table if not exists public.settings (
   default_miles numeric(6,1) not null default 10 check (default_miles >= 0),
   updated_at    timestamptz not null default now()
 );
-insert into public.settings (id) values (1) on conflict (id) do nothing;
+insert into public.gas_settings (id) values (1) on conflict (id) do nothing;
 
--- Saved places with round-trip driving miles from home
-create table if not exists public.destinations (
+create table if not exists public.gas_destinations (
   id               uuid primary key default gen_random_uuid(),
   name             text not null check (length(trim(name)) between 1 and 40),
   address          text,
@@ -37,12 +41,12 @@ create table if not exists public.destinations (
   created_at       timestamptz not null default now()
 );
 
--- Trips. miles = round trip. source: saved | gps | default | manual
-create table if not exists public.trips (
+-- miles = round trip. source: saved | gps | default | manual
+create table if not exists public.gas_trips (
   id                uuid primary key default gen_random_uuid(),
-  driver_id         uuid not null references public.profiles(id) on delete cascade,
+  driver_id         uuid not null references public.gas_profiles(id) on delete cascade,
   kind              text not null check (kind in ('personal','errand')),
-  destination_id    uuid references public.destinations(id) on delete set null,
+  destination_id    uuid references public.gas_destinations(id) on delete set null,
   destination_label text,
   miles             numeric(6,1) check (miles >= 0),
   lat               double precision,
@@ -51,14 +55,12 @@ create table if not exists public.trips (
   note              text check (note is null or length(note) <= 200),
   trip_at           timestamptz not null default now(),
   month             date not null,
-  created_by        uuid not null default auth.uid() references public.profiles(id),
   created_at        timestamptz not null default now()
 );
-create index if not exists trips_driver_month_idx on public.trips (driver_id, month);
+create index if not exists gas_trips_driver_month_idx on public.gas_trips (driver_id, month);
 
--- One row per teen per month: gas price used + paid status
-create table if not exists public.months (
-  teen_id      uuid not null references public.profiles(id) on delete cascade,
+create table if not exists public.gas_months (
+  teen_id      uuid not null references public.gas_profiles(id) on delete cascade,
   month        date not null,
   gas_price    numeric(5,3),
   price_source text not null default 'auto' check (price_source in ('auto','manual')),
@@ -67,62 +69,40 @@ create table if not exists public.months (
   paid         boolean not null default false,
   paid_amount  numeric(8,2),
   paid_at      timestamptz,
-  paid_by      uuid references public.profiles(id),
   updated_at   timestamptz not null default now(),
   primary key (teen_id, month)
 );
 
--- ---------- Helper -----------------------------------------------------
-
-create or replace function public.is_parent()
+create or replace function public.gas_is_member()
 returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.profiles where id = auth.uid() and role = 'parent');
+  select exists (select 1 from public.gas_access where user_id = auth.uid());
 $$;
-revoke all on function public.is_parent() from public;
-grant execute on function public.is_parent() to authenticated;
+revoke all on function public.gas_is_member() from public, anon;
+grant execute on function public.gas_is_member() to authenticated;
 
--- ---------- Trip trigger: miles, month, teen guardrails ------------------
-
-create or replace function public.trips_before_write()
+-- Fill miles + month; cap GPS miles
+create or replace function public.gas_trips_before_write()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
-  v_parent boolean := public.is_parent();
-  v_dest   public.destinations%rowtype;
+  v_dest    public.gas_destinations%rowtype;
   v_default numeric(6,1);
 begin
-  select default_miles into v_default from public.settings where id = 1;
-
   if new.destination_id is not null then
-    select * into v_dest from public.destinations where id = new.destination_id;
+    select * into v_dest from public.gas_destinations where id = new.destination_id;
   end if;
 
   if tg_op = 'INSERT' then
-    if not v_parent then
-      -- Teen can't backdate or log for someone else
-      new.trip_at    := now();
-      new.driver_id  := auth.uid();
-      new.created_by := auth.uid();
+    if new.miles is null then
       if v_dest.id is not null then
-        new.miles  := v_dest.round_trip_miles;
-        new.source := 'saved';
-      elsif new.miles is not null and new.miles > 0 then
-        new.miles  := least(new.miles, 300);
-        new.source := 'gps';
+        new.miles := v_dest.round_trip_miles; new.source := coalesce(new.source, 'saved');
       else
-        new.miles  := coalesce(v_default, 0);
-        new.source := 'default';
+        select default_miles into v_default from public.gas_settings where id = 1;
+        new.miles := coalesce(v_default, 0); new.source := 'default';
       end if;
     else
-      if new.miles is null then
-        if v_dest.id is not null then
-          new.miles := v_dest.round_trip_miles; new.source := coalesce(new.source, 'saved');
-        else
-          new.miles := coalesce(v_default, 0);  new.source := coalesce(new.source, 'default');
-        end if;
-      end if;
-      new.source := coalesce(new.source, 'manual');
+      new.source := coalesce(new.source, 'gps');
+      if new.source = 'gps' then new.miles := least(new.miles, 300); end if;
     end if;
-
     if v_dest.id is not null then
       new.destination_label := coalesce(nullif(trim(new.destination_label), ''), v_dest.name);
     end if;
@@ -135,14 +115,13 @@ begin
   return new;
 end;
 $$;
+revoke all on function public.gas_trips_before_write() from public, anon;
 
-drop trigger if exists trips_before_write on public.trips;
-create trigger trips_before_write before insert or update on public.trips
-for each row execute function public.trips_before_write();
+drop trigger if exists gas_trips_before_write on public.gas_trips;
+create trigger gas_trips_before_write before insert or update on public.gas_trips
+for each row execute function public.gas_trips_before_write();
 
--- ---------- Monthly summary view (caller's RLS applies) -----------------
-
-create or replace view public.monthly_summary with (security_invoker = true) as
+create or replace view public.gas_monthly_summary with (security_invoker = true) as
 select
   t.driver_id,
   t.month,
@@ -152,84 +131,55 @@ select
   coalesce(sum(t.miles) filter (where t.kind = 'errand'),0)   as errand_miles,
   m.gas_price, m.price_source, m.price_weeks, m.mpg,
   coalesce(m.paid, false) as paid, m.paid_amount, m.paid_at
-from public.trips t
-left join public.months m on m.teen_id = t.driver_id and m.month = t.month
+from public.gas_trips t
+left join public.gas_months m on m.teen_id = t.driver_id and m.month = t.month
 group by t.driver_id, t.month, m.gas_price, m.price_source, m.price_weeks, m.mpg,
          m.paid, m.paid_amount, m.paid_at;
 
--- ---------- Row-level security -----------------------------------------
+-- RLS: family account only
+alter table public.gas_access       enable row level security;
+alter table public.gas_profiles     enable row level security;
+alter table public.gas_settings     enable row level security;
+alter table public.gas_destinations enable row level security;
+alter table public.gas_trips        enable row level security;
+alter table public.gas_months       enable row level security;
 
-alter table public.profiles     enable row level security;
-alter table public.settings     enable row level security;
-alter table public.destinations enable row level security;
-alter table public.trips        enable row level security;
-alter table public.months       enable row level security;
+drop policy if exists gas_access_self on public.gas_access;
+create policy gas_access_self on public.gas_access for select to authenticated using (user_id = auth.uid());
 
-drop policy if exists profiles_select on public.profiles;
-create policy profiles_select on public.profiles for select to authenticated using (true);
+drop policy if exists gas_family on public.gas_profiles;
+create policy gas_family on public.gas_profiles for all to authenticated
+  using (public.gas_is_member()) with check (public.gas_is_member());
+drop policy if exists gas_family on public.gas_settings;
+create policy gas_family on public.gas_settings for all to authenticated
+  using (public.gas_is_member()) with check (public.gas_is_member());
+drop policy if exists gas_family on public.gas_destinations;
+create policy gas_family on public.gas_destinations for all to authenticated
+  using (public.gas_is_member()) with check (public.gas_is_member());
+drop policy if exists gas_family on public.gas_trips;
+create policy gas_family on public.gas_trips for all to authenticated
+  using (public.gas_is_member()) with check (public.gas_is_member());
+drop policy if exists gas_family on public.gas_months;
+create policy gas_family on public.gas_months for all to authenticated
+  using (public.gas_is_member()) with check (public.gas_is_member());
 
-drop policy if exists settings_select on public.settings;
-create policy settings_select on public.settings for select to authenticated using (true);
-drop policy if exists settings_update on public.settings;
-create policy settings_update on public.settings for update to authenticated
-  using (public.is_parent()) with check (public.is_parent());
+grant select                         on public.gas_access          to authenticated;
+grant select                         on public.gas_profiles        to authenticated;
+grant select, update                 on public.gas_settings        to authenticated;
+grant select, insert, update, delete on public.gas_destinations    to authenticated;
+grant select, insert, update, delete on public.gas_trips           to authenticated;
+grant select, insert, update, delete on public.gas_months          to authenticated;
+grant select                         on public.gas_monthly_summary to authenticated;
+revoke all on public.gas_access, public.gas_profiles, public.gas_settings, public.gas_destinations,
+              public.gas_trips, public.gas_months, public.gas_monthly_summary from anon;
 
-drop policy if exists destinations_select on public.destinations;
-create policy destinations_select on public.destinations for select to authenticated using (true);
-drop policy if exists destinations_insert on public.destinations;
-create policy destinations_insert on public.destinations for insert to authenticated with check (public.is_parent());
-drop policy if exists destinations_update on public.destinations;
-create policy destinations_update on public.destinations for update to authenticated
-  using (public.is_parent()) with check (public.is_parent());
-drop policy if exists destinations_delete on public.destinations;
-create policy destinations_delete on public.destinations for delete to authenticated using (public.is_parent());
+comment on table public.gas_access       is 'Owner: Gas Payback. Source: ccox0719/bones (gas-payback). Auth accounts allowed into the app. Other applications must not modify this resource.';
+comment on table public.gas_profiles     is 'Owner: Gas Payback. Source: ccox0719/bones (gas-payback). People (not logins). Other applications must not modify this resource.';
+comment on table public.gas_settings     is 'Owner: Gas Payback. Source: ccox0719/bones (gas-payback). Other applications must not modify this resource.';
+comment on table public.gas_destinations is 'Owner: Gas Payback. Source: ccox0719/bones (gas-payback). Other applications must not modify this resource.';
+comment on table public.gas_trips        is 'Owner: Gas Payback. Source: ccox0719/bones (gas-payback). Teen driving log. Other applications must not modify this resource.';
+comment on table public.gas_months       is 'Owner: Gas Payback. Source: ccox0719/bones (gas-payback). Monthly gas price + paid status. Other applications must not modify this resource.';
 
-drop policy if exists trips_select on public.trips;
-create policy trips_select on public.trips for select to authenticated
-  using (driver_id = auth.uid() or public.is_parent());
-drop policy if exists trips_insert on public.trips;
-create policy trips_insert on public.trips for insert to authenticated
-  with check (driver_id = auth.uid() or public.is_parent());
-drop policy if exists trips_update on public.trips;
-create policy trips_update on public.trips for update to authenticated
-  using (public.is_parent()) with check (public.is_parent());
--- Teen can undo own trip within 10 minutes; parents anytime
-drop policy if exists trips_delete on public.trips;
-create policy trips_delete on public.trips for delete to authenticated
-  using (public.is_parent() or (driver_id = auth.uid() and created_at > now() - interval '10 minutes'));
-
-drop policy if exists months_select on public.months;
-create policy months_select on public.months for select to authenticated
-  using (teen_id = auth.uid() or public.is_parent());
-drop policy if exists months_insert on public.months;
-create policy months_insert on public.months for insert to authenticated with check (public.is_parent());
-drop policy if exists months_update on public.months;
-create policy months_update on public.months for update to authenticated
-  using (public.is_parent()) with check (public.is_parent());
-drop policy if exists months_delete on public.months;
-create policy months_delete on public.months for delete to authenticated using (public.is_parent());
-
--- ---------- Grants ------------------------------------------------------
-
-grant select                         on public.profiles        to authenticated;
-grant select, update                 on public.settings        to authenticated;
-grant select, insert, update, delete on public.destinations    to authenticated;
-grant select, insert, update, delete on public.trips           to authenticated;
-grant select, insert, update, delete on public.months          to authenticated;
-grant select                         on public.monthly_summary to authenticated;
-revoke all on public.profiles, public.settings, public.destinations,
-              public.trips, public.months, public.monthly_summary from anon;
-
--- =====================================================================
--- USER SETUP
--- Authentication → Sign In / Providers → Email: sign-ups OFF, confirm email OFF.
--- Authentication → Users → Add user (Auto confirm), password = 6-digit PIN:
---   jaden.gas@example.com, chris.gas@example.com, annie.gas@example.com
--- Then:
--- insert into public.profiles (id, display_name, role)
--- select id, case email when 'jaden.gas@example.com' then 'Jaden'
---                       when 'chris.gas@example.com' then 'Chris' else 'Annie' end,
---        case when email = 'jaden.gas@example.com' then 'teen' else 'parent' end
--- from auth.users where email in ('jaden.gas@example.com','chris.gas@example.com','annie.gas@example.com')
--- on conflict (id) do nothing;
--- =====================================================================
+insert into public.gas_profiles (display_name, role)
+select * from (values ('Jaden','teen'), ('Chris','parent'), ('Annie','parent')) v(display_name, role)
+where not exists (select 1 from public.gas_profiles);
