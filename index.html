@@ -297,6 +297,7 @@
     <button data-o="home" class="on">Leaving from home</button><button data-o="school">Leaving from school</button>
   </div>
   <div class="places" id="tPlaces"></div>
+  <div class="notice hidden" id="tOutbox" style="margin:12px 0 0"></div>
   <div class="places-hint hidden" id="tPlacesHint">Ask Mom or Dad to add the places you go a lot. Each one becomes a one-tap button here.</div>
   <input class="note-input hidden" id="tNote" maxlength="200" placeholder="Add a note before you tap (optional)" enterkeyhint="done">
   <button class="linkish note-link" id="tNoteBtn"><svg width="16" height="16" style="vertical-align:-2px;margin-right:6px"><use href="#i-note"/></svg>Add a note to the next trip</button>
@@ -527,9 +528,12 @@ async function resolvePrice(month, row, persist) {
       const { error: e2 } = await sb.from('gas_months').upsert(up, { onConflict: 'teen_id,month' });
       if (e2) console.warn(e2);
     }
-    return { price: local, midwest: Number(data.price), adj, weeks: data.weeks, source: 'auto', estimate: !!data.estimate };
+    const out = { price: local, midwest: Number(data.price), adj, weeks: data.weeks, source: 'auto', estimate: !!data.estimate };
+    cacheSet('price:' + month, out);
+    return out;
   } catch (e) {
     console.warn('gas price lookup failed', e);
+    if (cacheGet('price:' + month)) return cacheGet('price:' + month);
     if (row?.gas_price != null) return { price: Number(row.gas_price), weeks: row.price_weeks, source: row.price_source, estimate: true };
     return { price: null, weeks: 0, source: 'none', estimate: true };
   }
@@ -547,6 +551,62 @@ function priceMeta(p) {
 /* =====================================================================
    Boot + auth
    ===================================================================== */
+/* ---------- Offline: local cache + trip outbox ---------- */
+const CACHE_KEY = 'gas-payback-cache', OUTBOX_KEY = 'gas-payback-outbox';
+function cacheGet(k) { try { return (JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'))[k]; } catch { return undefined; } }
+function cacheSet(k, v) { try { const c = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); c[k] = v; localStorage.setItem(CACHE_KEY, JSON.stringify(c)); } catch {} }
+function isNetErr(e) {
+  const m = String(e?.message || e || '');
+  return !navigator.onLine || e instanceof TypeError || /fetch|network|load failed|offline|timed? ?out|NetworkError/i.test(m);
+}
+function outbox() { try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch { return []; } }
+function setOutbox(list) { try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(list)); } catch {} updateOutboxBadge(); }
+function newId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+}
+function updateOutboxBadge() {
+  const n = outbox().length, el = $('tOutbox');
+  if (!el) return;
+  el.classList.toggle('hidden', !n);
+  el.textContent = n ? `${n} trip${n === 1 ? '' : 's'} waiting for signal. They'll send on their own.` : '';
+}
+/* Insert a trip; if there's no signal, keep it on the phone and send later. Returns {data, queued}. */
+async function saveTrip(row) {
+  row.id = row.id || newId();
+  row.trip_at = row.trip_at || new Date().toISOString();
+  try {
+    const { data, error } = await sb.from('gas_trips').insert(row).select().single();
+    if (error) throw error;
+    return { data, queued: false };
+  } catch (e) {
+    if (!isNetErr(e)) throw e;
+    setOutbox([...outbox(), row]);
+    return { data: { ...row, _pending: true }, queued: true };
+  }
+}
+let flushing = false;
+async function flushOutbox() {
+  if (flushing) return 0;
+  const list = outbox(); if (!list.length) return 0;
+  flushing = true; let sent = 0;
+  try {
+    const left = [];
+    for (let i = 0; i < list.length; i++) {
+      const row = list[i];
+      const { error } = await sb.from('gas_trips').insert(row);
+      if (!error || error.code === '23505') { sent++; continue; }       // 23505 = already saved
+      if (isNetErr(error)) { left.push(...list.slice(i)); break; }      // still offline: stop
+      console.warn('Dropping trip the server rejected', error, row); // bad data: don't retry forever
+    }
+    setOutbox(left);
+  } finally { flushing = false; }
+  if (sent) toast(`${sent} saved trip${sent === 1 ? '' : 's'} sent`, null, null, 2500);
+  return sent;
+}
+window.addEventListener('online', async () => { if (await flushOutbox() && state.me?.role === 'teen') refreshTeen(); });
+setInterval(async () => { if (outbox().length && navigator.onLine && await flushOutbox() && state.me?.role === 'teen') refreshTeen(); }, 30000);
+
 const ROLE_KEY = 'gas-payback-role';
 function savedRole() { try { return localStorage.getItem(ROLE_KEY); } catch { return null; } }
 function setRole(r) { try { r ? localStorage.setItem(ROLE_KEY, r) : localStorage.removeItem(ROLE_KEY); } catch {} }
@@ -555,8 +615,15 @@ async function boot() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return showLogin();
   try {
-    const { data: people, error } = await sb.from('gas_profiles').select('*');
-    if (error) throw error;
+    let people;
+    try {
+      const r = await sb.from('gas_profiles').select('*');
+      if (r.error) throw r.error;
+      people = r.data; cacheSet('people', people);
+    } catch (e) {
+      if (!isNetErr(e) || !cacheGet('people')) throw e;
+      people = cacheGet('people');
+    }
     if (!people?.length) { toast('This login isn’t set up for Gas Payback.'); await sb.auth.signOut(); return showLogin(); }
     state.teen = people.find((p) => p.role === 'teen') || null;
     const role = savedRole();
@@ -569,7 +636,7 @@ async function boot() {
       state.me = { id: null, display_name: 'Parent', role: 'parent' };
       show('scrParent'); initParent(); await refreshParent();
     }
-  } catch (e) { fail(e); showLogin(); }
+  } catch (e) { fail(e); if (!isNetErr(e)) showLogin(); }
 }
 
 function showRolePicker() {
@@ -617,13 +684,19 @@ function showLogin() {
 async function signOut() { setRole(null); await sb.auth.signOut(); location.reload(); }
 
 async function loadShared() {
-  const [s, d] = await Promise.all([
-    sb.from('gas_settings').select('*').eq('id', 1).maybeSingle(),
-    sb.from('gas_destinations').select('*').eq('active', true).order('sort_order').order('name'),
-  ]);
-  if (s.error) throw s.error; if (d.error) throw d.error;
-  state.settings = s.data || state.settings;
-  state.dests = d.data || [];
+  try {
+    const [s, d] = await Promise.all([
+      sb.from('gas_settings').select('*').eq('id', 1).maybeSingle(),
+      sb.from('gas_destinations').select('*').eq('active', true).order('sort_order').order('name'),
+    ]);
+    if (s.error) throw s.error; if (d.error) throw d.error;
+    state.settings = s.data || state.settings;
+    state.dests = d.data || [];
+    cacheSet('settings', state.settings); cacheSet('dests', state.dests);
+  } catch (e) {
+    if (!isNetErr(e) || !cacheGet('settings')) throw e;
+    state.settings = cacheGet('settings'); state.dests = cacheGet('dests') || [];
+  }
 }
 
 /* =====================================================================
@@ -680,8 +753,17 @@ function renderPlaces() {
   $('tPlaces').querySelectorAll('.place').forEach((b) => b.onclick = () => b.dataset.id ? logPlace(b.dataset.id, b) : openElsewhereSheet());
 }
 
+function withPending(trips) {
+  const key = monthKey(), have = new Set(trips.map((t) => t.id));
+  const pending = outbox().filter((r) => !have.has(r.id) && monthKey(new Date(r.trip_at)) === key)
+    .map((r) => ({ ...r, _pending: true, miles: r.miles ?? (state.dests.find((d) => d.id === r.destination_id) ? placeMiles(state.dests.find((d) => d.id === r.destination_id), r.origin) : Number(state.settings.default_miles || 0)),
+                   destination_label: r.destination_label || state.dests.find((d) => d.id === r.destination_id)?.name }));
+  return [...pending, ...trips].sort((a, b) => b.trip_at.localeCompare(a.trip_at));
+}
+
 async function refreshTeen() {
   const key = monthKey();
+  await flushOutbox().catch(() => {});
   try {
     const [t, m] = await Promise.all([
       sb.from('gas_trips').select('*').eq('driver_id', state.me.id).eq('month', key).order('trip_at', { ascending: false }),
@@ -689,14 +771,21 @@ async function refreshTeen() {
     ]);
     if (t.error) throw t.error;
     state.trips = t.data || []; state.monthRow = m.data || null;
-    renderTeen();
-    state.price = await resolvePrice(key, state.monthRow, false);
-    renderTeen();
-  } catch (e) { fail(e); }
+    cacheSet('teen', { key, trips: state.trips, monthRow: state.monthRow });
+  } catch (e) {
+    const c = cacheGet('teen');
+    if (!isNetErr(e)) fail(e);
+    if (c && c.key === key) { state.trips = c.trips; state.monthRow = c.monthRow; }
+  }
+  state.trips = withPending(state.trips.filter((x) => !x._pending));
+  renderTeen(); updateOutboxBadge();
+  state.price = await resolvePrice(key, state.monthRow, false);
+  renderTeen();
 }
 
 function tripMeta(t) {
   const bits = [dayLabel(t.trip_at)];
+  if (t._pending) bits.push('waiting for signal');
   if (t.origin === 'school') bits.push('from school');
   if (t.note) bits.push(t.note);
   return esc(bits.join(' · '));
@@ -742,9 +831,9 @@ async function logPlace(destId, tile) {
   const row = { driver_id: state.me.id, kind: 'personal', origin: state.origin, note: $('tNote').value.trim() || null };
   row.destination_id = destId;
   try {
-    const { data, error } = await sb.from('gas_trips').insert(row).select().single();
-    if (error) throw error;
-    afterLog(data);
+    const { data, queued } = await saveTrip(row);
+    if (queued) { const d = state.dests.find((x) => x.id === destId); data.miles = d ? placeMiles(d, row.origin) : 0; data.destination_label = d?.name; }
+    afterLog(data, queued);
   } catch (e) { fail(e); renderPlaces(); }
   finally { setBusy(false); }
 }
@@ -785,22 +874,27 @@ function openElsewhereSheet() {
         note: $('tNote').value.trim() || null,
       };
       try {
-        const { data, error } = await sb.from('gas_trips').insert(row).select().single();
-        if (error) throw error;
-        closeSheet(); afterLog(data);
+        const { data, queued } = await saveTrip(row);
+        closeSheet(); afterLog(data, queued);
       } catch (e) { fail(e); q('#eSave').disabled = false; q('#eSave').textContent = 'Log trip'; }
     };
     setTimeout(() => q('#eWhere').focus(), 50);
   });
 }
 
-function afterLog(trip) {
-  state.trips.unshift(trip); clearComposer(); renderTeen();
+function afterLog(trip, queued = false) {
+  state.trips.unshift(trip); clearComposer(); renderTeen(); updateOutboxBadge();
   const c = costFor(trip.miles, state.price?.price, mpgFor(state.monthRow));
-  const msg = `Logged ${tripTitle(trip)}${c != null ? ', ' + money(c) : ''}`;
+  const msg = queued ? `No signal. ${tripTitle(trip)} is saved and will send later.`
+                     : `Logged ${tripTitle(trip)}${c != null ? ', ' + money(c) : ''}`;
   toast(msg, 'Undo', async () => {
-    const { error } = await sb.from('gas_trips').delete().eq('id', trip.id);
-    if (error) return fail(error);
+    const waiting = outbox();
+    if (waiting.some((r) => r.id === trip.id)) {
+      setOutbox(waiting.filter((r) => r.id !== trip.id));
+    } else {
+      const { error } = await sb.from('gas_trips').delete().eq('id', trip.id);
+      if (error) return fail(error);
+    }
     state.trips = state.trips.filter((t) => t.id !== trip.id); renderTeen(); toast('Trip removed');
   }, 7000);
 }
@@ -1262,9 +1356,14 @@ function closeSheet() { $('sheetRoot').innerHTML = ''; }
 /* ---------- Refresh when reopened from home screen ---------- */
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !state.me || logging) return;
+  await flushOutbox().catch(() => {});
   try { await loadShared(); } catch { return; }
   if (state.me.role === 'teen') refreshTeen(); else refreshParent();
 });
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e)));
+}
 
 boot();
 </script>

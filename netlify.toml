@@ -6,3 +6,9 @@
   [headers.values]
     Cache-Control = "no-cache"
     Permissions-Policy = "geolocation=(self)"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Service-Worker-Allowed = "/"
