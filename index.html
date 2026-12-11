@@ -135,6 +135,9 @@
   .from-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
   .from-row > span { font: 700 19px/1.2 var(--font); }
   .seg.small { flex: 0 0 auto; }
+  .from-seg { margin-bottom: 12px; }
+  .from-seg button { height: 48px; font-size: 17px; }
+  .from-seg button.on[data-o="school"] { background: var(--lane); color: var(--asphalt); }
   .seg.small button { height: 38px; padding: 0 16px; flex: none; }
   .places { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .place {
@@ -281,11 +284,9 @@
       <div><div class="n" id="tPrice">—</div><div class="l">Per gallon</div></div>
     </div>
   </div>
-  <div class="from-row">
-    <span>Where to?</span>
-    <div class="seg small hidden" id="tFrom" role="group" aria-label="Leaving from">
-      <button data-o="home" class="on">From home</button><button data-o="school">School</button>
-    </div>
+  <h2 class="section-label" style="margin-top:4px">Where to?</h2>
+  <div class="seg from-seg hidden" id="tFrom" role="group" aria-label="Leaving from">
+    <button data-o="home" class="on">Leaving from home</button><button data-o="school">Leaving from school</button>
   </div>
   <div class="places" id="tPlaces"></div>
   <div class="places-hint hidden" id="tPlacesHint">Ask Mom or Dad to add the places you go a lot. Each one becomes a one-tap button here.</div>
