@@ -256,6 +256,9 @@
           <div class="field" style="flex:1"><label>Car MPG</label><input class="input" id="sMpg" type="number" inputmode="decimal" step="0.5" min="1"></div>
           <div class="field" style="flex:1"><label>Miles if unknown</label><input class="input" id="sDefMiles" type="number" inputmode="decimal" step="1" min="0"></div>
         </div>
+        <div class="field" style="margin-bottom:0"><label>Ankeny price adjustment ($/gal vs Midwest avg)</label>
+          <input class="input" id="sAdjust" type="number" inputmode="decimal" step="0.05" min="-2" max="2">
+          <div class="hint">Negative = Ankeny is cheaper. Midwest $3.10 with −0.30 → $2.80.</div></div>
       </div>
       <div class="section-label">Saved places · round-trip miles</div>
       <div class="list" id="sDests"></div>
@@ -266,7 +269,7 @@
         <button class="item" id="sSwitch"><div class="main"><div class="title">Switch to Jaden’s view</div><div class="meta">For setting up his phone</div></div></button>
         <button class="item" id="sSignOut"><div class="main"><div class="title" style="color:var(--danger)">Lock app on this phone</div></div></button>
       </div>
-      <p class="linkish" style="font-size:13px;text-align:center">Gas price: EIA weekly average for regular gas in the Midwest region (includes Iowa), averaged over the month. Routes: OpenStreetMap / OSRM.</p>
+      <p class="linkish" style="font-size:13px;text-align:center">Gas price: EIA weekly Midwest average for regular gas, averaged over the month, plus your Ankeny adjustment. Routes: OpenStreetMap / OSRM.</p>
     </div>
   </div>
   <nav class="tabs"><div class="tabs-inner">
@@ -411,13 +414,15 @@ async function resolvePrice(month, row, persist) {
     const { data, error } = await sb.functions.invoke('gas-price', { body: { month } });
     if (error) throw error;
     if (data?.error) throw new Error(data.error);
+    const adj = Number(state.settings.price_adjust || 0);
+    const local = Math.max(0, Math.round((Number(data.price) + adj) * 1000) / 1000);
     if (persist && state.teen) {
-      const up = { teen_id: state.teen.id, month, gas_price: data.price, price_source: 'auto',
+      const up = { teen_id: state.teen.id, month, gas_price: local, price_source: 'auto',
                    price_weeks: data.weeks, mpg: state.settings.mpg, updated_at: new Date().toISOString() };
       const { error: e2 } = await sb.from('gas_months').upsert(up, { onConflict: 'teen_id,month' });
       if (e2) console.warn(e2);
     }
-    return { price: Number(data.price), weeks: data.weeks, source: 'auto', estimate: !!data.estimate };
+    return { price: local, midwest: Number(data.price), adj, weeks: data.weeks, source: 'auto', estimate: !!data.estimate };
   } catch (e) {
     console.warn('gas price lookup failed', e);
     if (row?.gas_price != null) return { price: Number(row.gas_price), weeks: row.price_weeks, source: row.price_source, estimate: true };
@@ -427,8 +432,11 @@ async function resolvePrice(month, row, persist) {
 function priceMeta(p) {
   if (!p || p.price == null) return 'No price yet — tap Edit to enter one';
   if (p.source === 'manual') return 'Entered by you';
-  if (!p.weeks) return 'Midwest avg · latest week (estimate)';
-  return `Midwest avg · ${p.weeks} week${p.weeks === 1 ? '' : 's'}${p.estimate ? ' so far' : ''}`;
+  const adj = p.adj != null ? p.adj : Number(state.settings.price_adjust || 0);
+  const adjTxt = adj ? ` ${adj < 0 ? '−' : '+'} $${Math.abs(adj).toFixed(2)} Ankeny adj.` : '';
+  const base = p.midwest != null ? `Midwest $${p.midwest.toFixed(2)}${adjTxt}` : `Midwest avg${adjTxt}`;
+  if (!p.weeks) return `${base} · latest week (estimate)`;
+  return `${base} · ${p.weeks} week${p.weeks === 1 ? '' : 's'}${p.estimate ? ' so far' : ''}`;
 }
 
 /* =====================================================================
@@ -753,6 +761,11 @@ function initParent() {
   $('sMpg').onchange = () => saveSetting({ mpg: Math.max(1, Number($('sMpg').value || 25)) }, 'MPG saved');
   $('sDefMiles').onchange = () => saveSetting({ default_miles: Math.max(0, Number($('sDefMiles').value || 0)) }, 'Saved');
   $('sAddDest').onclick = () => openDestSheet(null);
+  $('sAdjust').onchange = async () => {
+    const v = Math.max(-2, Math.min(2, Number($('sAdjust').value || 0)));
+    await saveSetting({ price_adjust: v }, 'Adjustment saved');
+    refreshParentMonth();
+  };
 }
 
 function switchTab(tab) {
@@ -862,10 +875,10 @@ function openPriceSheet() {
     ${paid ? '<div class="notice">This month is marked paid, so its price is locked. Un-mark paid to change it.</div>' : ''}
     <div class="field"><label>Price per gallon</label>
       <div class="money"><input class="input" id="gPrice" type="number" inputmode="decimal" step="0.001" min="0" value="${p.price != null ? Number(p.price).toFixed(3) : ''}" ${paid ? 'disabled' : ''}></div>
-      <div class="hint">${esc(priceMeta(p))}. Auto uses the EIA weekly average for regular gas in the Midwest region (includes Iowa).</div>
+      <div class="hint">${esc(priceMeta(p))}. Auto uses the EIA Midwest weekly average for regular gas plus your Ankeny adjustment (Settings).</div>
     </div>
     <div class="sheet-actions">
-      <button class="soft" id="gAuto" ${paid ? 'disabled' : ''}>Use Midwest average</button>
+      <button class="soft" id="gAuto" ${paid ? 'disabled' : ''}>Use automatic price</button>
       <button class="primary" id="gSave" ${paid ? 'disabled' : ''}>Save my price</button>
     </div>
     <button class="soft" id="gCancel" style="width:100%;margin-top:10px">Close</button>`, (root) => {
@@ -888,7 +901,7 @@ function openPriceSheet() {
           .eq('teen_id', state.teen.id).eq('month', state.viewMonth);
         if (error) return fail(error);
       }
-      closeSheet(); toast('Using Midwest average'); refreshParentMonth();
+      closeSheet(); toast('Using automatic price'); refreshParentMonth();
     };
   });
 }
@@ -974,6 +987,7 @@ function renderSettings() {
   $('sHomeHint').textContent = home() ? 'Location set ✓' : 'Not set yet';
   $('sMpg').value = Number(s.mpg || 25);
   $('sDefMiles').value = Number(s.default_miles || 0);
+  $('sAdjust').value = Number(s.price_adjust ?? -0.3).toFixed(2);
   const list = $('sDests');
   list.innerHTML = state.dests.length ? state.dests.map((d) => `
     <button class="item" data-id="${d.id}">

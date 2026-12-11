@@ -25,6 +25,7 @@ create table if not exists public.gas_settings (
   home_lng      double precision,
   mpg           numeric(5,1) not null default 25 check (mpg > 0),
   default_miles numeric(6,1) not null default 10 check (default_miles >= 0),
+  price_adjust  numeric(4,2) not null default -0.30 check (price_adjust between -2 and 2), -- $/gal vs Midwest avg (Ankeny)
   updated_at    timestamptz not null default now()
 );
 insert into public.gas_settings (id) values (1) on conflict (id) do nothing;
