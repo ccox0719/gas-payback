@@ -159,6 +159,11 @@
   .quick-miles button { height: 42px; min-width: 58px; padding: 0 14px; border-radius: 99px; background: var(--surface-2); font: 600 17px/1 var(--digits); }
   .quick-miles button.on { background: var(--accent); color: var(--accent-ink); }
   .big-input { font: 600 32px/1 var(--digits); height: 62px; text-align: center; }
+  .check-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface-2); width: 100%; text-align: left; font-weight: 600; margin-bottom: 12px; }
+  .check-row .box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--muted); display: grid; place-items: center; flex: none; }
+  .check-row.on .box { background: var(--accent); border-color: var(--accent); }
+  .check-row.on .box::after { content: ""; width: 6px; height: 11px; border: solid var(--accent-ink); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) translate(-1px,-1px); }
+  .check-row small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
   .est { text-align: center; color: var(--muted); font-size: 16px; margin: 4px 0 14px; min-height: 22px; }
 
   /* ---------- Sheet ---------- */
@@ -786,6 +791,11 @@ function openElsewhereSheet() {
       <input class="input big-input" id="eMiles" type="number" inputmode="decimal" step="0.5" min="0" max="300" placeholder="0">
       <div class="quick-miles" id="eQuick">${presets.map((m) => `<button data-m="${m}">${m}</button>`).join('')}</div></div>
     <div class="est" id="eEst"></div>
+    <button class="check-row" id="eKeep" type="button" aria-pressed="false">
+      <span class="box"></span><span>Save as a shortcut<small>Adds a button for this place next time</small></span>
+    </button>
+    <div class="field hidden" id="eAddrWrap"><label for="eAddr">Address (optional, makes the miles exact)</label>
+      <input class="input" id="eAddr" placeholder="Street, city" autocomplete="off"></div>
     <button class="primary" id="eSave" disabled>Log trip</button>
     <button class="soft" id="eCancel" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
     const q = (s) => root.querySelector(s);
@@ -796,6 +806,13 @@ function openElsewhereSheet() {
       q('#eSave').disabled = !(m > 0);
       q('#eQuick').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.m) === m));
     };
+    let keep = false;
+    q('#eKeep').onclick = () => {
+      keep = !keep;
+      q('#eKeep').classList.toggle('on', keep); q('#eKeep').setAttribute('aria-pressed', keep);
+      q('#eAddrWrap').classList.toggle('hidden', !keep);
+      q('#eSave').textContent = keep ? 'Log trip and save shortcut' : 'Log trip';
+    };
     q('#eMiles').oninput = update;
     q('#eQuick').querySelectorAll('button').forEach((b) => b.onclick = () => { q('#eMiles').value = b.dataset.m; update(); });
     q('#eCancel').onclick = closeSheet;
@@ -803,15 +820,48 @@ function openElsewhereSheet() {
       const miles = Math.min(300, Math.max(0, Number(q('#eMiles').value)));
       if (!(miles > 0)) return;
       q('#eSave').disabled = true; q('#eSave').textContent = 'Logging…';
+      const name = q('#eWhere').value.trim();
+      if (keep && !name) { toast('Give the place a name to save it'); q('#eSave').disabled = false; q('#eSave').textContent = 'Log trip and save shortcut'; return; }
       const row = {
         driver_id: state.me.id, kind: 'personal', origin: state.origin, miles, source: 'manual',
-        destination_label: q('#eWhere').value.trim() || 'Somewhere else',
+        destination_label: name || 'Somewhere else',
         note: $('tNote').value.trim() || null,
       };
+      let savedPlace = null;
+      if (keep) {
+        try {
+          const addr = q('#eAddr').value.trim();
+          const place = {
+            name: name.slice(0, 40), address: addr || null,
+            // Typed miles stand in until the address is measured (or a parent edits them)
+            round_trip_miles: miles,
+            from_school_miles: state.origin === 'school' ? miles : null,
+            sort_order: state.dests.reduce((m, x) => Math.max(m, x.sort_order || 0), 0) + 1,
+          };
+          if (addr) Object.assign(place, { round_trip_miles: 0, from_school_miles: null });
+          const { data, error } = await sb.from('gas_destinations').insert(place).select().single();
+          if (error) throw error;
+          savedPlace = data; row.destination_id = data.id;
+          if (addr) {
+            q('#eSave').textContent = 'Measuring…';
+            try { await measureAllOnServer(false); } catch (e) { console.warn(e); }
+            const measured = state.dests.find((d) => d.id === data.id);
+            if (!(Number(measured?.round_trip_miles) > 0)) {
+              // Address not found: keep his typed miles
+              await sb.from('gas_destinations').update({ round_trip_miles: miles, from_school_miles: state.origin === 'school' ? miles : null }).eq('id', data.id);
+            }
+          }
+          await loadShared().catch(() => {});
+        } catch (e) {
+          if (!isNetErr(e)) { fail(e); q('#eSave').disabled = false; q('#eSave').textContent = 'Log trip and save shortcut'; return; }
+          toast('No signal, so the shortcut wasn’t saved. The trip still will be.', null, null, 4000);
+        }
+      }
       try {
         const { data, queued } = await saveTrip(row);
         closeSheet(); afterLog(data, queued);
-      } catch (e) { fail(e); q('#eSave').disabled = false; q('#eSave').textContent = 'Log trip'; }
+        if (savedPlace) setTimeout(() => toast(`${savedPlace.name} added as a shortcut`, null, null, 2500), 7200);
+      } catch (e) { fail(e); q('#eSave').disabled = false; q('#eSave').textContent = keep ? 'Log trip and save shortcut' : 'Log trip'; }
     };
     setTimeout(() => q('#eWhere').focus(), 50);
   });
