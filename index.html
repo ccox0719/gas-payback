@@ -459,10 +459,16 @@ function haversine(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 async function geocode(address) {
-  const q = encodeURIComponent(address);
-  const res = await fetchJSON(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q=${q}`);
-  if (!res.length) throw new Error('Address not found — try adding city and state');
-  return { lat: Number(res[0].lat), lng: Number(res[0].lon), display: res[0].display_name };
+  const { data, error } = await sb.functions.invoke('gas-measure', { body: { geocode: address } });
+  if (error || !data || data.error) throw new Error(data?.error || 'Address not found. Try adding the city and state.');
+  return { lat: Number(data.lat), lng: Number(data.lng), display: data.display || address };
+}
+/* Server measures home/school and every saved place (Census geocoder + OSRM routes). */
+async function measureAllOnServer(force = false) {
+  const { data, error } = await sb.functions.invoke('gas-measure', { body: { measure_all: true, force } });
+  if (error || data?.error) throw new Error(data?.error || error.message);
+  await loadShared();
+  return data;
 }
 /* One-way driving miles; falls back to straight-line × 1.25 */
 async function drivingMiles(a, b) {
@@ -833,40 +839,18 @@ function switchTab(tab) {
   if (tab === 'pSettings') renderSettings();
 }
 
-/* Fill in coordinates + miles for anything saved by address only (e.g. added from the database). */
+/* Fill in coordinates + miles for anything saved by address only. */
 let measuring = false;
 async function autoMeasure() {
-  if (measuring) return; measuring = true;
-  let changed = false;
-  try {
-    const s = state.settings;
-    if (s.home_address && s.home_lat == null) {
-      const g = await geocode(s.home_address);
-      await sb.from('gas_settings').update({ home_lat: g.lat, home_lng: g.lng }).eq('id', 1);
-      Object.assign(s, { home_lat: g.lat, home_lng: g.lng }); changed = true;
-    }
-    if (s.school_address && s.school_lat == null) {
-      const g = await geocode(s.school_address);
-      await sb.from('gas_settings').update({ school_lat: g.lat, school_lng: g.lng }).eq('id', 1);
-      Object.assign(s, { school_lat: g.lat, school_lng: g.lng }); changed = true;
-    }
-    if (home()) {
-      for (const d of state.dests) {
-        const needsGeo = d.address && d.lat == null;
-        const needsSchool = school() && d.from_school_miles == null && (d.lat != null || needsGeo);
-        if (!needsGeo && !needsSchool && Number(d.round_trip_miles) > 0) continue;
-        if (!d.address && d.lat == null) continue;
-        const pos = d.lat != null ? { lat: d.lat, lng: d.lng } : await geocode(d.address);
-        const m = await measurePlace(pos);
-        const patch = { lat: pos.lat, lng: pos.lng, round_trip_miles: m.round_trip_miles, from_school_miles: m.from_school_miles };
-        await sb.from('gas_destinations').update(patch).eq('id', d.id);
-        Object.assign(d, patch); changed = true;
-      }
-    }
-    if (changed) toast('Saved places measured', null, null, 2000);
-  } catch (e) { console.warn('autoMeasure', e); }
+  if (measuring) return false;
+  const s = state.settings;
+  const missing = (s.home_address && s.home_lat == null) || (s.school_address && s.school_lat == null) ||
+    state.dests.some((d) => d.address && (d.lat == null || !(Number(d.round_trip_miles) > 0) || (s.school_address && d.from_school_miles == null)));
+  if (!missing) return false;
+  measuring = true;
+  try { await measureAllOnServer(false); toast('Saved places measured', null, null, 2000); return true; }
+  catch (e) { console.warn('autoMeasure', e); return false; }
   finally { measuring = false; }
-  return changed;
 }
 
 async function refreshParent() {
@@ -1106,11 +1090,9 @@ async function saveSetting(patch, msg) {
 }
 
 async function remeasureAll() {
-  for (const d of state.dests.filter((x) => x.lat != null && x.lng != null)) {
-    const m = await measurePlace({ lat: d.lat, lng: d.lng });
-    await sb.from('gas_destinations').update(m).eq('id', d.id);
-    Object.assign(d, m);
-  }
+  // Clear old miles so the server re-routes every place from the new home/school
+  for (const d of state.dests) await sb.from('gas_destinations').update({ from_school_miles: null, round_trip_miles: 0 }).eq('id', d.id);
+  await measureAllOnServer(false);
 }
 
 async function setSchool() {
@@ -1153,8 +1135,8 @@ function openDestSheet(dest) {
     <h2>${isNew ? 'Add place' : 'Edit place'}</h2>
     <div class="field"><label>Name on Jaden’s button</label><input class="input" id="dName" maxlength="40" value="${esc(d.name)}" placeholder="e.g. Friend's house"></div>
     <div class="field"><label>Address</label>
-      <div class="inline"><input class="input" id="dAddr" value="${esc(d.address || '')}" placeholder="Street, city"><button class="soft" id="dCalc">Calc</button></div>
-      <div class="hint" id="dHint">${geo ? 'Location set ✓' : 'Tap Calc to measure from home'}</div></div>
+      <div class="inline"><input class="input" id="dAddr" value="${esc(d.address || '')}" placeholder="Street, city"><button class="soft" id="dCalc">Check</button></div>
+      <div class="hint" id="dHint">${geo ? 'Found on the map' : 'Miles get measured when you save'}</div></div>
     <div class="inline">
       <div class="field" style="flex:1"><label>From home and back</label><input class="input" id="dMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${d.round_trip_miles !== '' ? Number(d.round_trip_miles).toFixed(1) : ''}"></div>
       <div class="field" style="flex:1${school() ? '' : ';display:none'}"><label>From school, then home</label><input class="input" id="dSchoolMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${d.from_school_miles != null ? Number(d.from_school_miles).toFixed(1) : ''}"></div>
@@ -1165,33 +1147,45 @@ function openDestSheet(dest) {
     </div>
     <button class="soft" id="dCancel" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
     const q = (s) => root.querySelector(s);
-    const calc = async () => {
-      const addr = q('#dAddr').value.trim(); if (!addr) throw new Error('Enter an address');
-      q('#dHint').textContent = 'Measuring…';
-      const g = await geocode(addr); geo = { lat: g.lat, lng: g.lng };
-      const m = await measurePlace(geo);
-      q('#dMiles').value = m.round_trip_miles.toFixed(1);
-      if (m.from_school_miles != null) q('#dSchoolMiles').value = m.from_school_miles.toFixed(1);
-      q('#dHint').textContent = `Found: ${g.display.split(',').slice(0, 3).join(',')}`;
+    const origAddr = (d.address || '').trim();
+    const origMiles = q('#dMiles').value, origSchool = q('#dSchoolMiles').value;
+    q('#dAddr').oninput = () => { q('#dHint').textContent = 'Miles get measured when you save'; };
+    // "Measure" = save the address, then let the server find it and route it
+    q('#dCalc').onclick = async () => {
+      const addr = q('#dAddr').value.trim(); if (!addr) return toast('Enter an address');
+      q('#dHint').textContent = 'Finding it on the map…';
+      try { const g = await geocode(addr); q('#dHint').textContent = `Found: ${g.display}`; }
+      catch (e) { q('#dHint').textContent = e.message; }
     };
-    q('#dAddr').oninput = () => { geo = null; q('#dHint').textContent = 'Tap Calc to measure from home'; };
-    q('#dCalc').onclick = () => calc().catch((e) => { q('#dHint').textContent = ''; fail(e); });
     q('#dCancel').onclick = closeSheet;
     q('#dSave').onclick = async () => {
       const name = q('#dName').value.trim(); if (!name) return toast('Enter a name');
+      const addr = q('#dAddr').value.trim();
+      const addrChanged = addr !== origAddr;
+      const milesTyped = q('#dMiles').value !== origMiles || q('#dSchoolMiles').value !== origSchool;
+      q('#dSave').disabled = true; q('#dSave').textContent = 'Saving…';
       try {
-        if (!geo && q('#dAddr').value.trim() && q('#dMiles').value === '') await calc();
-        const row = {
-          name, address: q('#dAddr').value.trim() || null,
-          lat: geo?.lat ?? null, lng: geo?.lng ?? null,
-          round_trip_miles: Math.max(0, Number(q('#dMiles').value || 0)),
-          from_school_miles: q('#dSchoolMiles').value === '' ? null : Math.max(0, Number(q('#dSchoolMiles').value)),
-        };
+        const row = { name, address: addr || null };
+        if (addrChanged && !milesTyped) {
+          // Clear location + miles so the server measures the new address
+          Object.assign(row, { lat: null, lng: null, round_trip_miles: 0, from_school_miles: null });
+        } else {
+          row.round_trip_miles = Math.max(0, Number(q('#dMiles').value || 0));
+          row.from_school_miles = q('#dSchoolMiles').value === '' ? null : Math.max(0, Number(q('#dSchoolMiles').value));
+        }
         if (isNew) row.sort_order = state.dests.reduce((m, x) => Math.max(m, x.sort_order || 0), 0) + 1;
         const res = isNew ? await sb.from('gas_destinations').insert(row) : await sb.from('gas_destinations').update(row).eq('id', dest.id);
         if (res.error) throw res.error;
-        await loadShared(); closeSheet(); renderSettings(); toast(isNew ? 'Place added' : 'Saved');
-      } catch (e) { fail(e); }
+        await loadShared();
+        if (addr && (addrChanged || !(Number(row.round_trip_miles) > 0)) && !milesTyped) {
+          q('#dSave').textContent = 'Measuring…';
+          const out = await measureAllOnServer(false);
+          const me = out?.places?.find((x) => x.name === name);
+          if (me?.error) toast(`Couldn't find ${name} on the map. Type the miles in instead.`, null, null, 6000);
+          else toast(isNew ? `${name} added` : 'Saved');
+        } else toast(isNew ? `${name} added` : 'Saved');
+        closeSheet(); renderSettings();
+      } catch (e) { fail(e); q('#dSave').disabled = false; q('#dSave').textContent = isNew ? 'Add place' : 'Save'; }
     };
     if (!isNew) q('#dDel').onclick = async () => {
       if (!confirm('Remove this place? Past trips keep their miles.')) return;
