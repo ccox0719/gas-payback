@@ -311,7 +311,7 @@ const money = (n) => n == null ? '—' : usd.format(Number(n));
 const mi = (n) => `${Number(n || 0).toFixed(1)} mi`;
 const round1 = (n) => Math.round(n * 10) / 10;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-const pad2 = (n) => String(n).padStart(2, '0');
+function pad2(n) { return String(n).padStart(2, '0'); }
 
 function monthKey(d = new Date()) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-01`; }
 function shiftMonth(key, n) { const d = new Date(key + 'T12:00:00'); d.setDate(1); d.setMonth(d.getMonth() + n); return monthKey(d); }
