@@ -4,244 +4,185 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Gas Payback</title>
-<meta name="theme-color" content="#EEF2EF" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#111A1E" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0C1714">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Gas Payback">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-  /* Road + pump palette */
+  /* Minimal dark — same calm layout as Treasured, evergreen + amber instead of slate */
   :root {
-    --bg: #EEF2EF;          /* concrete */
-    --card: #FFFFFF;
-    --ink: #1B2428;
-    --muted: #64737A;
-    --line: #D8E0DC;
-    --asphalt: #1E2A2F;     /* pump display / dark surfaces */
-    --asphalt-2: #2A3A41;
-    --lane: #F2B705;        /* lane-line yellow: readout digits + selected */
-    --accent: #23775A;      /* prairie green: go / log */
-    --accent-soft: #DDEEE6;
-    --accent-ink: #FFFFFF;
-    --warn: #9A5F00; --warn-soft: #FBEFD5; --danger: #B8402A;
-    --r-lg: 22px; --r-md: 14px; --r-sm: 10px;
+    --bg: #0C1714;
+    --surface: #13221D;
+    --surface-2: #1A2D27;
+    --line: #233830;
+    --ink: #ECF3EF;
+    --muted: #8BA39A;
+    --accent: #F4B740;      /* amber: the number, selected state, primary action */
+    --accent-ink: #1B1405;
+    --accent-soft: rgba(244,183,64,.14);
+    --good: #5BC79A; --warn: #F0B357; --warn-soft: rgba(240,179,87,.12); --danger: #F07A64;
+    --r-lg: 20px; --r-md: 14px; --r-sm: 10px;
     --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom);
-    --font: "Barlow Semi Condensed", -apple-system, system-ui, sans-serif;
-    --digits: "Barlow Condensed", "Barlow Semi Condensed", -apple-system, system-ui, sans-serif;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #111A1E; --card: #18242A; --ink: #EAF0ED; --muted: #8B9BA1; --line: #263840;
-      --asphalt: #0B1215; --asphalt-2: #1A262B;
-      --accent: #2F9A72; --accent-soft: #183127; --accent-ink: #FFFFFF;
-      --warn: #E3AB4E; --warn-soft: #30261A; --danger: #E8694F;
-    }
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --digits: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
-  body { font: 500 17px/1.35 var(--font); -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
+  body { font: 400 17px/1.4 var(--font); -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
   button, input, select { font: inherit; color: inherit; }
   button { cursor: pointer; border: 0; background: none; padding: 0; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--lane); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hidden { display: none !important; }
   .screen {
-    max-width: 520px; margin: 0 auto; min-height: 100%;
-    padding: calc(var(--safe-t) + 14px) 18px calc(var(--safe-b) + 24px);
+    max-width: 480px; margin: 0 auto; min-height: 100%;
+    padding: calc(var(--safe-t) + 12px) 22px calc(var(--safe-b) + 28px);
     display: flex; flex-direction: column;
   }
-  .top { display: flex; align-items: center; justify-content: space-between; min-height: 48px; margin-bottom: 10px; }
-  .top h1 { font: 700 26px/1.1 var(--font); margin: 0; letter-spacing: -0.005em; }
-  .icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+  .top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+  .top h1 { font-size: 22px; font-weight: 600; margin: 0; }
+  .eyebrow { color: var(--muted); font-size: 15px; font-weight: 500; }
+  .icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); margin-right: -10px; }
   .icon-btn svg { width: 22px; height: 22px; }
-  .icon-btn:active { background: var(--line); }
+  .icon-btn:active { background: var(--surface); }
 
-  /* ---------- Pump readout (the one bold element) ---------- */
-  .pump {
-    background: var(--asphalt); color: #DCE6E2; border-radius: var(--r-lg);
-    padding: 16px 18px 14px; position: relative; overflow: hidden;
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.06);
-  }
-  .pump::after { /* lane line along the bottom edge */
-    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
-    background: repeating-linear-gradient(90deg, var(--lane) 0 26px, transparent 26px 44px); opacity: .9;
-  }
-  .pump-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; color: #9FB0B6; }
-  .pump-head .badge { margin-left: auto; }
-  .readout {
-    font: 700 64px/1 var(--digits); color: var(--lane); letter-spacing: .01em;
-    font-variant-numeric: tabular-nums; margin: 8px 0 14px;
-    text-shadow: 0 0 18px rgba(242,183,5,.25);
-  }
-  .readout.dim { color: #C9D4D0; text-shadow: none; }
-  .gauges { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid rgba(255,255,255,.09); padding: 10px 0 6px; }
-  .gauges > div { padding: 0 4px; }
-  .gauges > div + div { border-left: 1px solid rgba(255,255,255,.09); padding-left: 12px; }
-  .gauges .n { font: 600 22px/1.1 var(--digits); color: #F1F5F3; font-variant-numeric: tabular-nums; }
-  .gauges .l { font-size: 13px; color: #8FA1A7; }
-  .badge { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 14px; font-weight: 600; background: rgba(47,154,114,.22); color: #7FD9B3; }
+  /* ---------- Hero number ---------- */
+  .hero { padding: 18px 0 30px; }
+  .amount { font: 700 64px/1 var(--digits); color: var(--accent); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .amount.dim { color: var(--muted); }
+  .hero-meta { margin-top: 10px; color: var(--muted); font-size: 16px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+  .hero-meta b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; background: rgba(91,199,154,.15); color: var(--good); }
 
   /* ---------- Login ---------- */
   .login-wrap { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
-  .brand { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 26px; }
-  .brand img { width: 76px; height: 76px; border-radius: 18px; box-shadow: 0 8px 24px -10px rgba(0,0,0,.45); }
-  .brand h1 { font: 700 30px/1 var(--font); margin: 0; }
-  .login-title { font: 700 26px/1.15 var(--font); margin: 0 0 14px; text-align: center; }
-  .who { height: 64px; border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line); font-size: 20px; font-weight: 600; }
-  .who:active { transform: scale(.98); }
-  .pin-name { text-align: center; font-size: 18px; color: var(--muted); margin-bottom: 18px; }
-  .dots { display: flex; justify-content: center; gap: 14px; margin-bottom: 30px; }
-  .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); }
-  .dot.on { background: var(--ink); border-color: var(--ink); }
+  .brand { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 28px; }
+  .brand img { width: 68px; height: 68px; border-radius: 16px; }
+  .brand h1 { font-size: 24px; font-weight: 600; margin: 0; }
+  .login-title { font-size: 20px; font-weight: 500; color: var(--muted); margin: 0 0 8px; text-align: center; }
+  .who { height: 60px; border-radius: var(--r-md); background: var(--surface); font-size: 18px; font-weight: 600; }
+  .who:active { background: var(--surface-2); }
+  .pin-name { text-align: center; font-size: 16px; color: var(--muted); margin-bottom: 18px; }
+  .dots { display: flex; justify-content: center; gap: 16px; margin-bottom: 34px; }
+  .dot { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--muted); }
+  .dot.on { background: var(--accent); border-color: var(--accent); }
   .dots.shake { animation: shake .35s; }
   @keyframes shake { 25%{transform:translateX(-8px)} 50%{transform:translateX(8px)} 75%{transform:translateX(-4px)} }
-  .pad { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px; justify-content: center; }
-  .key { width: 76px; height: 76px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); font: 600 30px/1 var(--digits); }
-  .key:active { background: var(--line); }
-  .key.text { background: none; border: 0; font: 500 18px/1 var(--font); color: var(--muted); }
+  .pad { display: grid; grid-template-columns: repeat(3, 74px); gap: 18px; justify-content: center; }
+  .key { width: 74px; height: 74px; border-radius: 50%; background: var(--surface); font: 500 28px/1 var(--digits); }
+  .key:active { background: var(--surface-2); }
+  .key.text { background: none; font: 500 17px/1 var(--font); color: var(--muted); }
 
-  /* ---------- Teen ---------- */
-  .teen-pump { margin-bottom: 18px; }
-  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 12px; margin: 0 -2px; scrollbar-width: none; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chip { flex: none; height: 42px; padding: 0 16px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); font-size: 16px; font-weight: 600; white-space: nowrap; }
-  .chip.on { background: var(--asphalt); color: var(--lane); border-color: var(--asphalt); }
-  .big {
-    width: 100%; min-height: 168px; height: min(28vh, 220px); border-radius: var(--r-lg); background: var(--accent); color: var(--accent-ink);
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-    box-shadow: 0 14px 30px -16px rgba(35,119,90,.8); transition: transform .08s ease;
-  }
-  .big svg { width: 34px; height: 34px; opacity: .95; }
-  .big:active { transform: scale(.975); }
-  .big:disabled { opacity: .75; }
-  .big strong { font: 700 28px/1 var(--font); }
-  .big small { font-size: 16px; opacity: .88; }
-  .row-actions { display: flex; gap: 10px; margin-top: 10px; }
-  .note-link { align-self: flex-start; padding: 12px 2px 0; }
-  .note-link.on { color: var(--ink); }
-  .quick-miles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  .quick-miles button { height: 44px; min-width: 64px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); font: 600 18px/1 var(--digits); }
-  .quick-miles button.on { background: var(--asphalt); color: var(--lane); border-color: var(--asphalt); }
-  .big-input { font: 700 34px/1 var(--digits); height: 64px; text-align: center; }
-  .est { text-align: center; color: var(--muted); font-size: 16px; margin: 4px 0 14px; min-height: 22px; }
-  .soft { flex: 1; height: 54px; border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line); font-size: 17px; font-weight: 600; }
-  .soft:active { background: var(--line); }
-  .soft:disabled { opacity: .6; }
-  .soft.narrow { flex: 0 0 54px; display: grid; place-items: center; }
-  .soft.narrow svg { width: 20px; height: 20px; }
-  .soft.on { border-color: var(--ink); }
-  .note-input { width: 100%; height: 50px; margin-top: 10px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--card); font-size: 17px; }
-
-  .from-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-  .from-row > span { font: 700 19px/1.2 var(--font); }
-  .seg.small { flex: 0 0 auto; }
+  /* ---------- Teen: places ---------- */
+  .seg { display: flex; background: var(--surface); border-radius: 12px; padding: 3px; }
+  .seg button { flex: 1; height: 42px; border-radius: 10px; font-weight: 600; font-size: 15px; color: var(--muted); }
+  .seg button.on { background: var(--surface-2); color: var(--ink); }
   .from-seg { margin-bottom: 12px; }
-  .from-seg button { height: 48px; font-size: 17px; }
-  .from-seg button.on[data-o="school"] { background: var(--lane); color: var(--asphalt); }
-  .seg.small button { height: 38px; padding: 0 16px; flex: none; }
-  .places { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .from-seg button.on[data-o="school"] { background: var(--accent); color: var(--accent-ink); }
+  .places { display: flex; flex-direction: column; gap: 8px; }
   .place {
-    min-height: 108px; border-radius: var(--r-lg); background: var(--accent); color: var(--accent-ink);
-    padding: 14px 16px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
-    box-shadow: 0 12px 24px -18px rgba(35,119,90,.9); transition: transform .08s ease;
+    min-height: 64px; border-radius: var(--r-md); background: var(--surface); padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left;
+    transition: background .1s ease, transform .08s ease;
   }
-  .place:active { transform: scale(.97); }
-  .place:disabled { opacity: .7; }
-  .place .nm { font: 700 22px/1.1 var(--font); overflow-wrap: anywhere; }
-  .place .cost { font-size: 15px; opacity: .9; }
-  .place .cost b { font: 700 19px/1 var(--digits); }
-  .place.other { background: var(--card); color: var(--ink); border: 2px dashed var(--line); box-shadow: none; }
-  .place.other .cost { color: var(--muted); opacity: 1; }
-  .place.wide { grid-column: 1 / -1; min-height: 84px; }
+  .place:active { background: var(--surface-2); transform: scale(.99); }
+  .place:disabled { opacity: .6; }
+  .place .nm { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+  .place .cost { color: var(--muted); font-size: 15px; white-space: nowrap; }
+  .place .cost b { color: var(--accent); font: 600 17px/1 var(--digits); }
+  .place.other { background: transparent; border: 1.5px dashed var(--line); }
+  .place.wide { }
   .places-hint { color: var(--muted); font-size: 15px; margin: 10px 2px 0; }
 
   /* ---------- Lists ---------- */
-  .section-label { font: 700 19px/1.2 var(--font); margin: 26px 2px 10px; }
-  .list { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
-  .item { display: flex; align-items: center; gap: 12px; padding: 13px 16px; min-height: 62px; border-top: 1px solid var(--line); width: 100%; text-align: left; }
+  .section-label { font-size: 15px; font-weight: 600; color: var(--muted); margin: 30px 2px 10px; }
+  .list { border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+  .item { display: flex; align-items: center; gap: 12px; padding: 13px 16px; min-height: 58px; border-top: 1px solid var(--line); width: 100%; text-align: left; }
   .item:first-child { border-top: 0; }
-  button.item:active { background: var(--bg); }
+  button.item:active { background: var(--surface-2); }
   .item .main { flex: 1; min-width: 0; }
-  .item .title { font-weight: 600; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .item .meta { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .title { font-weight: 500; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .meta { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .item .right { text-align: right; flex: none; }
-  .item .amt { font: 600 20px/1.1 var(--digits); font-variant-numeric: tabular-nums; }
-  .tag { font-size: 14px; color: var(--accent); font-weight: 600; }
+  .item .amt { font: 600 17px/1.2 var(--digits); font-variant-numeric: tabular-nums; }
+  .tag { font-size: 13px; color: var(--good); font-weight: 600; }
   .tag.warn { color: var(--warn); }
-  .empty { padding: 24px 16px; text-align: center; color: var(--muted); font-size: 16px; }
-  .linkish { color: var(--muted); font-size: 16px; font-weight: 600; padding: 14px; align-self: center; }
-  .fineprint { color: var(--muted); font-size: 13px; line-height: 1.45; text-align: center; padding: 18px 8px 0; }
+  .empty { padding: 22px 16px; text-align: center; color: var(--muted); font-size: 15px; }
+  .linkish { color: var(--muted); font-size: 15px; font-weight: 500; padding: 14px; align-self: center; }
+  .fineprint { color: var(--muted); font-size: 13px; line-height: 1.5; text-align: center; padding: 20px 8px 0; opacity: .8; }
 
   /* ---------- Parent ---------- */
   .tabs {
     position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
-    background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(16px);
+    background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); z-index: 10;
   }
-  .tabs-inner { display: flex; width: 100%; max-width: 520px; }
-  .tab { flex: 1; height: 60px; font-size: 13px; font-weight: 600; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
-  .tab svg { width: 24px; height: 24px; }
-  .tab.on { color: var(--ink); }
-  .tab.on svg { color: var(--accent); }
+  .tabs-inner { display: flex; width: 100%; max-width: 480px; }
+  .tab { flex: 1; height: 58px; font-size: 12px; font-weight: 500; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+  .tab svg { width: 22px; height: 22px; }
+  .tab.on { color: var(--accent); }
   .parent-body { padding-bottom: 96px; }
-  .month-nav { display: flex; align-items: center; justify-content: space-between; margin: 0 -6px 10px; }
-  .month-nav .label { font: 600 20px/1 var(--font); }
-  .month-nav svg { width: 22px; height: 22px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: 16px; }
-  .gas-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px;
-    padding: 12px 14px; border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line); width: 100%; text-align: left;
-  }
-  .gas-row .meta { font-size: 14px; color: var(--muted); }
-  .gas-row .edit { color: var(--accent); font-weight: 700; font-size: 16px; }
-  .primary { width: 100%; height: 56px; border-radius: var(--r-md); background: var(--accent); color: var(--accent-ink); font-size: 18px; font-weight: 700; margin-top: 12px; }
+  .month-nav { display: flex; align-items: center; gap: 2px; margin-left: -10px; }
+  .month-nav .label { font-size: 15px; font-weight: 500; color: var(--muted); min-width: 112px; text-align: center; }
+  .month-nav svg { width: 20px; height: 20px; }
+  .card { background: var(--surface); border-radius: var(--r-md); padding: 16px; }
+  .gas-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface); width: 100%; text-align: left; }
+  .gas-row .meta { font-size: 13px; color: var(--muted); }
+  .gas-row .edit { color: var(--accent); font-weight: 600; font-size: 15px; }
+  .primary { width: 100%; height: 54px; border-radius: var(--r-md); background: var(--accent); color: var(--accent-ink); font-size: 17px; font-weight: 700; margin-top: 10px; }
   .primary:active { opacity: .88; }
-  .primary:disabled { opacity: .45; }
-  .primary.done { background: var(--accent-soft); color: var(--accent); }
-  .primary.ink { background: var(--ink); color: var(--bg); }
+  .primary:disabled { opacity: .4; }
+  .primary.done { background: rgba(91,199,154,.15); color: var(--good); }
+  .soft { flex: 1; height: 52px; border-radius: var(--r-md); background: var(--surface); font-size: 16px; font-weight: 600; }
+  .soft:active { background: var(--surface-2); }
+  .soft:disabled { opacity: .5; }
   .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-  .field label { font-size: 15px; font-weight: 600; color: var(--muted); }
-  .field .hint { font-size: 14px; color: var(--muted); }
-  .input { height: 50px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--card); font-size: 17px; width: 100%; }
+  .field label { font-size: 14px; font-weight: 500; color: var(--muted); }
+  .field .hint { font-size: 13px; color: var(--muted); }
+  .input { height: 50px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); font-size: 17px; width: 100%; }
+  .input::placeholder { color: #5E756C; }
+  select.input { appearance: none; }
   .inline { display: flex; gap: 8px; }
   .inline > .input { flex: 1; min-width: 0; }
   .field .input { flex: none; }
-  .inline .soft { flex: 0 0 auto; padding: 0 18px; height: 50px; border-radius: var(--r-sm); }
+  .inline .soft { flex: 0 0 auto; padding: 0 18px; height: 50px; border-radius: var(--r-sm); background: var(--surface-2); }
   .money { position: relative; }
   .money::before { content: "$"; position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); }
   .money .input { padding-left: 26px; }
-  .seg { display: flex; background: var(--line); border-radius: 12px; padding: 3px; }
-  .seg button { flex: 1; height: 44px; border-radius: 10px; font-weight: 600; color: var(--muted); }
-  .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-  .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--r-md); padding: 12px 14px; font-size: 16px; margin-bottom: 12px; }
+  .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--r-md); padding: 12px 14px; font-size: 15px; margin-bottom: 12px; }
+  .quick-miles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .quick-miles button { height: 42px; min-width: 58px; padding: 0 14px; border-radius: 99px; background: var(--surface-2); font: 600 17px/1 var(--digits); }
+  .quick-miles button.on { background: var(--accent); color: var(--accent-ink); }
+  .big-input { font: 600 32px/1 var(--digits); height: 62px; text-align: center; }
+  .est { text-align: center; color: var(--muted); font-size: 16px; margin: 4px 0 14px; min-height: 22px; }
 
   /* ---------- Sheet ---------- */
-  .overlay { position: fixed; inset: 0; background: rgba(10,18,21,.45); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
-  .sheet { width: 100%; max-width: 520px; background: var(--bg); border-radius: 24px 24px 0 0; padding: 10px 18px calc(var(--safe-b) + 18px); max-height: 92vh; overflow-y: auto; animation: up .22s ease-out; }
-  .sheet::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 12px; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { width: 100%; max-width: 480px; background: var(--surface); border-radius: 22px 22px 0 0; padding: 10px 20px calc(var(--safe-b) + 18px); max-height: 92vh; overflow-y: auto; animation: up .22s ease-out; }
+  .sheet::before { content: ""; display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px; }
+  .sheet .soft, .sheet .input { background: var(--surface-2); }
+  .sheet .seg { background: var(--bg); }
   @keyframes up { from { transform: translateY(40px); opacity: .4; } }
-  .sheet h2 { font: 700 24px/1.15 var(--font); margin: 2px 0 16px; }
+  .sheet h2 { font-size: 22px; font-weight: 600; margin: 2px 0 16px; }
   .sheet-actions { display: flex; gap: 10px; margin-top: 6px; }
   .sheet-actions .primary { margin-top: 0; }
-  .danger-btn { height: 56px; padding: 0 18px; border-radius: var(--r-md); color: var(--danger); font-weight: 700; border: 1px solid var(--line); background: var(--card); }
+  .danger-btn { height: 54px; padding: 0 18px; border-radius: var(--r-md); color: var(--danger); font-weight: 600; background: var(--surface-2); }
 
   /* ---------- Toast ---------- */
   .toast {
     position: fixed; left: 50%; bottom: calc(var(--safe-b) + 84px); transform: translateX(-50%);
-    background: var(--asphalt); color: #F1F5F3; border-radius: var(--r-md); padding: 12px 12px 12px 18px;
+    background: #F1F6F3; color: #0C1714; border-radius: var(--r-md); padding: 12px 12px 12px 18px;
     display: flex; align-items: center; gap: 14px; z-index: 40; max-width: calc(100% - 32px);
-    font-size: 16px; font-weight: 600; box-shadow: 0 12px 30px rgba(0,0,0,.3); animation: up .2s ease-out;
+    font-size: 15px; font-weight: 500; box-shadow: 0 12px 30px rgba(0,0,0,.4); animation: up .2s ease-out;
   }
-  .toast button { color: var(--lane); font-weight: 700; padding: 6px 10px; }
+  .toast button { color: #8A5A00; font-weight: 700; padding: 6px 10px; }
   .loading { flex: 1; display: grid; place-items: center; }
-  .loading img { width: 72px; height: 72px; border-radius: 17px; opacity: .9; }
+  .loading img { width: 64px; height: 64px; border-radius: 15px; opacity: .9; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -280,28 +221,23 @@
 <!-- Teen -->
 <section id="scrTeen" class="screen hidden">
   <div class="top">
-    <h1 id="tHello"></h1>
+    <span class="eyebrow" id="tMonthName">This month</span>
     <button class="icon-btn" id="tMenu" aria-label="Menu"><svg><use href="#i-more"/></svg></button>
   </div>
-  <div class="pump teen-pump">
-    <div class="pump-head"><span id="tMonthName">This month</span><span id="tSub"></span></div>
-    <div class="readout" id="tOwed">$0.00</div>
-    <div class="gauges">
-      <div><div class="n" id="tTrips">0</div><div class="l">Personal trips</div></div>
-      <div><div class="n" id="tMiles">0</div><div class="l">Miles</div></div>
-      <div><div class="n" id="tPrice">—</div><div class="l">Per gallon</div></div>
+  <div class="hero">
+    <div class="amount" id="tOwed">$0.00</div>
+    <div class="hero-meta">
+      <span><b id="tTrips">0</b> trips</span><span><b id="tMiles">0</b> mi</span><span><b id="tPrice">—</b> /gal</span><span id="tSub"></span>
     </div>
   </div>
-  <h2 class="section-label" style="margin-top:4px">Where to?</h2>
   <div class="seg from-seg hidden" id="tFrom" role="group" aria-label="Leaving from">
-    <button data-o="home" class="on">Leaving from home</button><button data-o="school">Leaving from school</button>
+    <button data-o="home" class="on">From home</button><button data-o="school">From school</button>
   </div>
   <div class="places" id="tPlaces"></div>
   <div class="notice hidden" id="tOutbox" style="margin:12px 0 0"></div>
-  <div class="places-hint hidden" id="tPlacesHint">Ask Mom or Dad to add the places you go a lot. Each one becomes a one-tap button here.</div>
-  <input class="note-input hidden" id="tNote" maxlength="200" placeholder="Add a note before you tap (optional)" enterkeyhint="done">
-  <button class="linkish note-link" id="tNoteBtn"><svg width="16" height="16" style="vertical-align:-2px;margin-right:6px"><use href="#i-note"/></svg>Add a note to the next trip</button>
-  <h2 class="section-label">Trips this month</h2>
+  <div class="places-hint hidden" id="tPlacesHint">Ask Mom or Dad to add the places you go a lot.</div>
+  <input class="hidden" id="tNote"><button class="hidden" id="tNoteBtn"></button>
+  <h2 class="section-label">This month</h2>
   <div class="list" id="tRecent"></div>
   <button class="linkish" id="tHistBtn">Past months</button>
   <div class="list hidden" id="tHist"></div>
@@ -311,31 +247,30 @@
 <section id="scrParent" class="screen hidden">
   <div class="parent-body">
     <div id="pMonth">
-      <div class="top"><h1>Gas Payback</h1><button class="icon-btn" id="pRefresh" aria-label="Refresh"><svg><use href="#i-refresh"/></svg></button></div>
-      <div id="pSetupNote" class="notice hidden">Add your home address and MPG in Settings so trips get measured and priced.</div>
-      <div class="month-nav">
-        <button class="icon-btn" id="pPrev" aria-label="Previous month"><svg><use href="#i-left"/></svg></button>
-        <div class="label" id="pMonthLabel"></div>
-        <button class="icon-btn" id="pNext" aria-label="Next month"><svg><use href="#i-right"/></svg></button>
-      </div>
-      <div class="pump">
-        <div class="pump-head"><span>Jaden owes</span><span id="pPaidBadge"></span></div>
-        <div class="readout" id="pOwed">$0.00</div>
-        <div class="gauges">
-          <div><div class="n" id="pPersonal">0</div><div class="l">Personal trips</div></div>
-          <div><div class="n" id="pMiles">0</div><div class="l">Miles</div></div>
-          <div><div class="n" id="pGallons">0</div><div class="l">Gallons</div></div>
+      <div class="top">
+        <div class="month-nav">
+          <button class="icon-btn" id="pPrev" aria-label="Previous month"><svg><use href="#i-left"/></svg></button>
+          <div class="label" id="pMonthLabel"></div>
+          <button class="icon-btn" id="pNext" aria-label="Next month"><svg><use href="#i-right"/></svg></button>
         </div>
-        <div class="pump-head" style="padding:6px 0 10px"><span id="pOwedSub"></span></div>
+        <button class="icon-btn" id="pRefresh" aria-label="Refresh"><svg><use href="#i-refresh"/></svg></button>
+      </div>
+      <div id="pSetupNote" class="notice hidden">Add your home address and MPG in Settings so trips get measured and priced.</div>
+      <div class="hero">
+        <div class="amount" id="pOwed">$0.00</div>
+        <div class="hero-meta">
+          <span><b id="pPersonal">0</b> trips</span><span><b id="pMiles">0</b> mi</span><span><b id="pGallons">0</b> gal</span><span id="pPaidBadge"></span>
+        </div>
+        <div class="hero-meta" style="margin-top:4px;font-size:14px"><span id="pOwedSub"></span></div>
       </div>
       <button class="gas-row" id="pGas">
-        <div><div id="pGasPrice" style="font-weight:700"></div><div class="meta" id="pGasMeta"></div></div>
+        <div><div id="pGasPrice" style="font-weight:600"></div><div class="meta" id="pGasMeta"></div></div>
         <span class="edit">Edit</span>
       </button>
       <button class="primary" id="pPaid">Mark paid</button>
       <h2 class="section-label">Trips</h2>
       <div class="list" id="pTrips"></div>
-      <button class="soft" id="pAdd" style="width:100%;margin-top:12px">Add a trip</button>
+      <button class="soft" id="pAdd" style="width:100%;margin-top:10px">Add a trip</button>
     </div>
 
     <div id="pHistory" class="hidden">
@@ -704,7 +639,6 @@ async function loadShared() {
    ===================================================================== */
 let teenWired = false;
 function initTeen() {
-  $('tHello').textContent = `Hey ${state.me.display_name}`;
   if (teenWired) return; teenWired = true;
   $('tFrom').querySelectorAll('button').forEach((b) => b.onclick = () => { state.origin = b.dataset.o; renderPlaces(); });
   $('tNoteBtn').onclick = () => {
@@ -740,13 +674,13 @@ function renderPlaces() {
     const c = costFor(m, price, mpg);
     return `<button class="place" data-id="${d.id}">
       <span class="nm">${esc(d.name)}</span>
-      <span class="cost">${c != null ? `<b>${money(c)}</b> · ` : ''}${Math.round(m)} mi</span>
+      <span class="cost">${Math.round(m)} mi${c != null ? ` &nbsp;<b>${money(c)}</b>` : ''}</span>
     </button>`;
   });
   const wide = state.dests.length % 2 === 0 ? ' wide' : '';
   tiles.push(`<button class="place other${wide}" data-id="">
       <span class="nm">Somewhere else</span>
-      <span class="cost">Type in the miles</span>
+      <span class="cost">Enter miles</span>
     </button>`);
   $('tPlaces').innerHTML = tiles.join('');
   $('tPlacesHint').classList.toggle('hidden', state.dests.length > 0);
@@ -800,10 +734,11 @@ function renderTeen() {
   const owed = state.monthRow?.paid ? Number(state.monthRow.paid_amount) : costFor(miles, price, mpg);
   $('tOwed').textContent = owed == null ? '$—' : money(owed);
   $('tOwed').classList.toggle('dim', !!state.monthRow?.paid);
-  $('tMonthName').textContent = `${new Date().toLocaleDateString(undefined, { month: 'long' })} so far`;
+  $('tMonthName').textContent = new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   $('tTrips').textContent = personal.length;
   $('tMiles').textContent = Math.round(miles);
   $('tPrice').textContent = price != null ? `$${price.toFixed(2)}` : '—';
+  $('tTrips').parentElement.lastChild.textContent = personal.length === 1 ? ' trip' : ' trips';
   $('tSub').innerHTML = state.monthRow?.paid ? `<span class="badge">Paid</span>` : '';
   $('tRecent').innerHTML = state.trips.length ? state.trips.map((t) => {
     const c = costFor(t.miles, price, mpg);
