@@ -1,93 +1,1071 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Last Lantern</title>
-<link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <script type="module" crossorigin src="./assets/index-CO2V19Dz.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DUyA_oUf.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Gas Payback</title>
+<meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111312" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Gas">
+<link rel="apple-touch-icon" id="appleIcon">
+<link rel="manifest" id="manifestLink">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #f6f6f3; --card: #ffffff; --ink: #141414; --muted: #77776f; --line: #e8e8e2;
+    --accent: #1d7a57; --accent-soft: #e4f2ec; --accent-ink: #ffffff;
+    --warn: #b06a00; --warn-soft: #fbf0dc; --danger: #c23b22; --radius: 18px;
+    --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111312; --card: #1b1e1c; --ink: #f2f2ee; --muted: #93958f; --line: #2a2e2b;
+      --accent: #2fa37a; --accent-soft: #1d3329; --accent-ink: #0b1510;
+      --warn: #e0a84a; --warn-soft: #33291a; --danger: #ef6a50;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+  body {
+    font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; overscroll-behavior: none;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; padding: 0; }
+  .hidden { display: none !important; }
+  .screen {
+    max-width: 520px; margin: 0 auto; min-height: 100%;
+    padding: calc(var(--safe-t) + 18px) 20px calc(var(--safe-b) + 24px);
+    display: flex; flex-direction: column;
+  }
+  .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .top h1 { font-size: 22px; margin: 0; font-weight: 700; letter-spacing: -0.01em; }
+  .icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); font-size: 22px; }
+  .icon-btn:active { background: var(--line); }
+
+  /* Login */
+  .login-wrap { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+  .login-title { font-size: 28px; font-weight: 700; margin: 0 0 18px; text-align: center; }
+  .who { height: 64px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); font-size: 19px; font-weight: 600; }
+  .who:active { transform: scale(.98); }
+  .pin-name { text-align: center; font-size: 20px; font-weight: 600; margin-bottom: 18px; }
+  .dots { display: flex; justify-content: center; gap: 14px; margin-bottom: 28px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); }
+  .dot.on { background: var(--ink); border-color: var(--ink); }
+  .dots.shake { animation: shake .35s; }
+  @keyframes shake { 25%{transform:translateX(-8px)} 50%{transform:translateX(8px)} 75%{transform:translateX(-4px)} }
+  .pad { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px; justify-content: center; }
+  .key { width: 76px; height: 76px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); font-size: 28px; font-weight: 500; }
+  .key:active { background: var(--line); }
+  .key.text { background: none; border: 0; font-size: 16px; color: var(--muted); }
+
+  /* Teen */
+  .owed-block { text-align: center; margin: 22px 0 26px; }
+  .owed { font-size: 56px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+  .owed-sub { margin-top: 8px; color: var(--muted); font-size: 15px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 12px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); font-size: 15px; font-weight: 500; white-space: nowrap; }
+  .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .big {
+    width: 100%; height: min(34vh, 240px); border-radius: 28px; background: var(--accent); color: var(--accent-ink);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    box-shadow: 0 10px 30px -12px rgba(29,122,87,.55); transition: transform .08s;
+  }
+  .big:active { transform: scale(.97); }
+  .big:disabled { opacity: .7; }
+  .big strong { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
+  .big small { font-size: 15px; opacity: .85; }
+  .row-actions { display: flex; gap: 10px; margin-top: 12px; }
+  .soft { flex: 1; height: 54px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); font-size: 16px; font-weight: 600; }
+  .soft:active { background: var(--line); }
+  .soft:disabled { opacity: .6; }
+  .soft.narrow { flex: 0 0 54px; font-size: 20px; }
+  .soft.on { border-color: var(--ink); }
+  .note-input { width: 100%; height: 50px; margin-top: 10px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); font-size: 16px; }
+
+  /* Lists */
+  .section-label { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 4px 8px; }
+  .list { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 14px 16px; min-height: 60px; border-top: 1px solid var(--line); width: 100%; text-align: left; }
+  .item:first-child { border-top: 0; }
+  button.item:active { background: var(--line); }
+  .item .main { flex: 1; min-width: 0; }
+  .item .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .meta { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .right { text-align: right; flex: none; }
+  .item .amt { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tag { font-size: 13px; color: var(--accent); font-weight: 600; }
+  .tag.warn { color: var(--warn); }
+  .empty { padding: 22px 16px; text-align: center; color: var(--muted); font-size: 15px; }
+  .linkish { color: var(--muted); font-size: 15px; padding: 14px; align-self: center; }
+
+  /* Parent */
+  .tabs {
+    position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
+    background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); z-index: 10;
+  }
+  .tabs-inner { display: flex; width: 100%; max-width: 520px; }
+  .tab { flex: 1; height: 58px; font-size: 15px; font-weight: 600; color: var(--muted); }
+  .tab.on { color: var(--ink); }
+  .parent-body { padding-bottom: 90px; }
+  .month-nav { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 14px; }
+  .month-nav .label { font-size: 18px; font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .owed-card { text-align: center; }
+  .owed-card .owed { font-size: 46px; }
+  .summary { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; gap: 6px; margin-top: 16px; }
+  .summary .num { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .summary .lbl { font-size: 13px; color: var(--muted); }
+  .gas-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: var(--bg); width: 100%; text-align: left; }
+  .gas-row .meta { font-size: 13px; color: var(--muted); }
+  .gas-row .edit { color: var(--accent); font-weight: 600; font-size: 15px; }
+  .primary { width: 100%; height: 54px; border-radius: 16px; background: var(--ink); color: var(--bg); font-weight: 600; margin-top: 14px; }
+  .primary:active { opacity: .85; }
+  .primary:disabled { opacity: .5; }
+  .primary.done { background: var(--accent-soft); color: var(--accent); }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .field label { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .field .hint { font-size: 13px; color: var(--muted); }
+  .input { height: 50px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); font-size: 16px; width: 100%; }
+  .inline { display: flex; gap: 8px; }
+  .inline .input { flex: 1; }
+  .inline .soft { flex: 0 0 auto; padding: 0 16px; height: 50px; }
+  .money { position: relative; }
+  .money::before { content: "$"; position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+  .money .input { padding-left: 26px; }
+  .seg { display: flex; background: var(--line); border-radius: 12px; padding: 3px; }
+  .seg button { flex: 1; height: 42px; border-radius: 10px; font-weight: 600; color: var(--muted); }
+  .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .notice { background: var(--warn-soft); color: var(--warn); border-radius: 14px; padding: 12px 14px; font-size: 15px; margin-bottom: 14px; }
+
+  /* Sheet */
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { width: 100%; max-width: 520px; background: var(--bg); border-radius: 22px 22px 0 0; padding: 18px 20px calc(var(--safe-b) + 18px); max-height: 92vh; overflow-y: auto; animation: up .22s ease-out; }
+  @keyframes up { from { transform: translateY(40px); opacity: .4; } }
+  .sheet h2 { font-size: 20px; margin: 4px 0 16px; }
+  .sheet-actions { display: flex; gap: 10px; margin-top: 6px; }
+  .sheet-actions .primary { margin-top: 0; }
+  .danger-btn { height: 54px; padding: 0 18px; border-radius: 16px; color: var(--danger); font-weight: 600; border: 1px solid var(--line); background: var(--card); }
+
+  /* Toast */
+  .toast {
+    position: fixed; left: 50%; bottom: calc(var(--safe-b) + 84px); transform: translateX(-50%);
+    background: var(--ink); color: var(--bg); border-radius: 14px; padding: 12px 14px 12px 18px;
+    display: flex; align-items: center; gap: 14px; z-index: 40; max-width: calc(100% - 32px);
+    font-size: 15px; font-weight: 500; box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: up .2s ease-out;
+  }
+  .toast button { color: var(--accent); font-weight: 700; padding: 6px 8px; filter: brightness(1.4); }
+  .loading { flex: 1; display: grid; place-items: center; color: var(--muted); }
+</style>
 </head>
 <body>
-<canvas id="ember-canvas"></canvas>
-<div id="app">
-  <header id="header">
-    <div class="logo">LAST <span>LANTERN</span></div>
-    <div style="width:1px;height:28px;background:var(--border);margin:0 4px"></div>
-    <div class="pressure-bar">
-      <div class="pressure-label"><span>WORLD PRESSURE</span><span id="pressure-pct">38%</span></div>
-      <div class="pressure-track"><div class="pressure-fill" id="pressure-fill" style="width:38%"></div></div>
-    </div>
-    <div class="header-stats">
-      <div class="hstat"><span class="hstat-val" id="stat-souls">847</span><span class="hstat-label">REMNANT SOULS</span></div>
-      <div class="hstat"><span class="hstat-val" id="stat-heroes">6</span><span class="hstat-label">HEROES</span></div>
-      <div class="hstat"><span class="hstat-val" id="stat-expeditions">0</span><span class="hstat-label">ACTIVE</span></div>
-      <div class="hstat"><span class="hstat-val" style="color:var(--ember)" id="stat-day">Day 34</span><span class="hstat-label">SINCE THE FALL</span></div>
-    </div>
-  </header>
-  <aside id="settlement-panel">
-    <div class="panel-title">The Settlement</div>
-    <div class="building-grid" id="building-list"></div>
-  </aside>
-  <main id="expedition-view">
-    <canvas id="dungeon-canvas"></canvas>
-    <div class="dungeon-lore" id="dungeon-lore">The Lantern holds.</div>
-    <div class="expedition-overlay">
-      <div class="expedition-info">
-        <div class="expedition-name" id="exp-name">NO ACTIVE EXPEDITION</div>
-        <div class="expedition-timer" id="exp-timer">--:--</div>
-        <div class="expedition-haul" id="exp-haul">HAUL: --</div>
-        <div class="expedition-phase" id="exp-phase">Send a party forth to begin.</div>
-        <div class="expedition-decision" id="exp-decision"></div>
-      </div>
-      <div class="expedition-actions">
-        <button class="exp-btn" onclick="doLanternPulse()">⚡ Emergency Pulse</button>
-        <button class="exp-btn" onclick="doRetreat()">↩ Sound Retreat</button>
-        <button class="exp-btn danger" onclick="doAbandon()">✕ Abandon Expedition</button>
-      </div>
-    </div>
-    <div class="event-log" id="event-log"></div>
-  </main>
-  <aside id="hero-panel">
-    <div class="panel-title">Hero Roster</div>
-    <div id="hero-list"></div>
-    <button class="recruit-btn" onclick="showModal('recruit')">+ Seek New Recruits</button>
-  </aside>
-  <footer id="bottom-bar">
-    <!-- Formation slots -->
-    <div class="bottom-section" style="flex:1.4">
-      <div class="bottom-section-title">Formation <button class="mini-action" onclick="autoFillParty()">AUTO FILL</button></div>
-      <div id="formation-slots" style="display:flex;gap:6px;align-items:flex-end"></div>
-      <div id="synergy-bar" style="margin-top:6px"></div>
-    </div>
-    <!-- Destination -->
-    <div class="bottom-section" style="flex:1">
-      <div class="bottom-section-title">Destination</div>
-      <div class="destination-list" id="destination-list"></div>
-    </div>
-    <!-- Party score + behavior -->
-    <div class="bottom-section" style="flex:0.8">
-      <div class="bottom-section-title">Party Score</div>
-      <div id="party-score-panel"></div>
-      <div style="margin-top:8px;display:flex;flex-direction:column;gap:3px" id="behavior-list"></div>
-    </div>
-    <!-- Launch -->
-    <div class="bottom-section launch-section" style="flex:0.5">
-      <button class="launch-btn" id="launch-btn" disabled onclick="launchExpedition()">◆ SEND FORTH</button>
-      <div class="launch-warning" id="launch-warning">Select party &amp; destination</div>
-    </div>
-  </footer>
-</div>
-<div class="modal-overlay" id="modal-overlay" onclick="closeModal(event)">
-  <div class="modal" id="modal">
-    <button class="modal-close" onclick="closeModal()">✕</button>
-    <div class="modal-title" id="modal-title"></div>
-    <div class="modal-subtitle" id="modal-subtitle"></div>
-    <div class="modal-body" id="modal-body"></div>
-    <div class="modal-actions" id="modal-actions"></div>
+
+<section id="scrLoading" class="screen"><div class="loading">Loading…</div></section>
+
+<!-- Login -->
+<section id="scrLogin" class="screen hidden">
+  <div class="login-wrap" id="whoWrap">
+    <h1 class="login-title">Who's this?</h1>
+    <div id="whoList" style="display:flex;flex-direction:column;gap:12px"></div>
   </div>
-</div>
-<div class="toast" id="toast"></div>
-<div class="save-indicator" id="save-indicator">● SAVED</div>
+  <div class="login-wrap hidden" id="pinWrap">
+    <div class="pin-name" id="pinName"></div>
+    <div class="dots" id="dots"></div>
+    <div class="pad" id="pad"></div>
+  </div>
+</section>
+
+<!-- Teen -->
+<section id="scrTeen" class="screen hidden">
+  <div class="top">
+    <h1 id="tHello"></h1>
+    <button class="icon-btn" id="tMenu" aria-label="Menu">⋯</button>
+  </div>
+  <div class="owed-block">
+    <div class="owed" id="tOwed">$0</div>
+    <div class="owed-sub" id="tSub"></div>
+  </div>
+  <div class="chips" id="tChips"></div>
+  <button class="big" id="tLog">
+    <strong id="tLogTitle">Log personal trip</strong>
+    <small id="tLogSub"></small>
+  </button>
+  <input class="note-input hidden" id="tNote" maxlength="200" placeholder="Note (optional)" enterkeyhint="done">
+  <div class="row-actions">
+    <button class="soft" id="tErrand">Family errand · free</button>
+    <button class="soft narrow" id="tNoteBtn" aria-label="Add note">✎</button>
+  </div>
+  <div class="section-label">This month</div>
+  <div class="list" id="tRecent"></div>
+  <button class="linkish" id="tHistBtn">Past months</button>
+  <div class="list hidden" id="tHist"></div>
+</section>
+
+<!-- Parent -->
+<section id="scrParent" class="screen hidden">
+  <div class="parent-body">
+    <div id="pMonth">
+      <div class="top"><h1>Gas Payback</h1><button class="icon-btn" id="pRefresh" aria-label="Refresh">↻</button></div>
+      <div id="pSetupNote" class="notice hidden">Set your home address and MPG in Settings so miles and costs calculate.</div>
+      <div class="month-nav">
+        <button class="icon-btn" id="pPrev" aria-label="Previous month">‹</button>
+        <div class="label" id="pMonthLabel"></div>
+        <button class="icon-btn" id="pNext" aria-label="Next month">›</button>
+      </div>
+      <div class="card owed-card">
+        <div class="owed" id="pOwed">$0</div>
+        <div class="owed-sub" id="pOwedSub"></div>
+        <div class="summary">
+          <div><div class="num" id="pPersonal">0</div><div class="lbl">Personal</div></div>
+          <div><div class="num" id="pMiles">0</div><div class="lbl">Miles</div></div>
+          <div><div class="num" id="pErrands">0</div><div class="lbl">Errands</div></div>
+        </div>
+        <button class="gas-row" id="pGas">
+          <div><div id="pGasPrice" style="font-weight:600"></div><div class="meta" id="pGasMeta"></div></div>
+          <span class="edit">Edit</span>
+        </button>
+        <button class="primary" id="pPaid">Mark paid</button>
+      </div>
+      <div class="section-label">Trips</div>
+      <div class="list" id="pTrips"></div>
+      <button class="soft" id="pAdd" style="width:100%;margin-top:12px">+ Add trip</button>
+    </div>
+
+    <div id="pHistory" class="hidden">
+      <div class="top"><h1>History</h1></div>
+      <div class="list" id="pHistList"></div>
+    </div>
+
+    <div id="pSettings" class="hidden">
+      <div class="top"><h1>Settings</h1></div>
+      <div class="section-label">Home</div>
+      <div class="card">
+        <div class="field">
+          <label>Home address (trips are measured from here)</label>
+          <div class="inline"><input class="input" id="sHome" placeholder="Street, city, state" autocomplete="street-address"><button class="soft" id="sHomeSet">Set</button></div>
+          <div class="hint" id="sHomeHint"></div>
+        </div>
+        <div class="inline">
+          <div class="field" style="flex:1"><label>Car MPG</label><input class="input" id="sMpg" type="number" inputmode="decimal" step="0.5" min="1"></div>
+          <div class="field" style="flex:1"><label>Miles if unknown</label><input class="input" id="sDefMiles" type="number" inputmode="decimal" step="1" min="0"></div>
+        </div>
+      </div>
+      <div class="section-label">Saved places · round-trip miles</div>
+      <div class="list" id="sDests"></div>
+      <button class="soft" id="sAddDest" style="width:100%;margin-top:12px">+ Add place</button>
+      <div class="section-label">Account</div>
+      <div class="list">
+        <div class="item"><div class="main"><div class="title" id="sWho"></div><div class="meta">Signed in</div></div></div>
+        <button class="item" id="sSignOut"><div class="main"><div class="title" style="color:var(--danger)">Sign out</div></div></button>
+      </div>
+      <p class="linkish" style="font-size:13px;text-align:center">Gas price: EIA weekly average for regular gas in the Midwest region (includes Iowa), averaged over the month. Routes: OpenStreetMap / OSRM.</p>
+    </div>
+  </div>
+  <nav class="tabs"><div class="tabs-inner">
+    <button class="tab on" data-tab="pMonth">Month</button>
+    <button class="tab" data-tab="pHistory">History</button>
+    <button class="tab" data-tab="pSettings">Settings</button>
+  </div></nav>
+</section>
+
+<div id="sheetRoot"></div>
+<div id="toastRoot"></div>
+
+<script>
+/* =====================================================================
+   CONFIG
+   ===================================================================== */
+const CONFIG = {
+  SUPABASE_URL: 'https://YOUR-PROJECT-REF.supabase.co',
+  SUPABASE_ANON_KEY: 'YOUR-PUBLISHABLE-KEY',
+  // Login emails (password = 6-digit PIN). Must match Supabase Auth users.
+  FAMILY: [
+    { name: 'Jaden', email: 'jaden.gas@example.com' },
+    { name: 'Chris', email: 'chris.gas@example.com' },
+    { name: 'Annie', email: 'annie.gas@example.com' },
+  ],
+  PIN_LENGTH: 6,
+  NEAR_SAVED_MI: 0.25,   // GPS within this of a saved place → use that place
+  NEAR_HOME_MI: 0.3,     // GPS this close to home → treat as unknown (he logged before leaving)
+};
+
+/* =====================================================================
+   Setup + helpers
+   ===================================================================== */
+const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gas-payback-auth' },
+});
+const $ = (id) => document.getElementById(id);
+const state = {
+  me: null, teen: null, settings: { mpg: 25, default_miles: 10 }, dests: [],
+  selectedDest: null, trips: [], monthRow: null, price: null,
+  viewMonth: monthKey(), pTrips: [], pMonthRow: null, pPrice: null, tab: 'pMonth',
+};
+
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const money = (n) => n == null ? '—' : usd.format(Number(n));
+const mi = (n) => `${Number(n || 0).toFixed(1)} mi`;
+const round1 = (n) => Math.round(n * 10) / 10;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function monthKey(d = new Date()) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-01`; }
+function shiftMonth(key, n) { const d = new Date(key + 'T12:00:00'); d.setDate(1); d.setMonth(d.getMonth() + n); return monthKey(d); }
+function monthLabel(key) { return new Date(key + 'T12:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); }
+function dayLabel(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' +
+         d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+function toLocalInput(iso) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+function tripTitle(t) { return t.destination_label || (t.kind === 'errand' ? 'Family errand' : 'Personal trip'); }
+
+/* Cost = miles ÷ mpg × price */
+function mpgFor(row) { return row?.paid && row.mpg ? Number(row.mpg) : Number(state.settings.mpg || 25); }
+function costFor(miles, price, mpg) {
+  if (price == null || !mpg) return null;
+  return Math.round((Number(miles) / mpg) * Number(price) * 100) / 100;
+}
+
+function show(id) { ['scrLoading','scrLogin','scrTeen','scrParent'].forEach((s) => $(s).classList.toggle('hidden', s !== id)); }
+
+let toastTimer;
+function toast(msg, actionLabel, onAction, ms = 5000) {
+  clearTimeout(toastTimer);
+  const root = $('toastRoot');
+  root.innerHTML = `<div class="toast"><span>${esc(msg)}</span>${actionLabel ? `<button id="toastAct">${esc(actionLabel)}</button>` : ''}</div>`;
+  if (actionLabel) $('toastAct').onclick = () => { root.innerHTML = ''; onAction(); };
+  toastTimer = setTimeout(() => { root.innerHTML = ''; }, ms);
+}
+function fail(err) { console.error(err); toast(err?.message || 'Something went wrong'); }
+
+/* =====================================================================
+   Geo: GPS, geocoding (OpenStreetMap Nominatim), driving miles (OSRM)
+   ===================================================================== */
+async function fetchJSON(url, ms = 6000) {
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctrl.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+function haversine(a, b) {
+  const R = 3958.8, rad = (x) => x * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat/2)**2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function getPosition(ms = 8000) {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => resolve(null),
+      { enableHighAccuracy: false, timeout: ms, maximumAge: 60000 });
+  });
+}
+async function geocode(address) {
+  const q = encodeURIComponent(address);
+  const res = await fetchJSON(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q=${q}`);
+  if (!res.length) throw new Error('Address not found — try adding city and state');
+  return { lat: Number(res[0].lat), lng: Number(res[0].lon), display: res[0].display_name };
+}
+async function reverseLabel(pos) {
+  try {
+    const r = await fetchJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&lat=${pos.lat}&lon=${pos.lng}`, 3500);
+    const a = r.address || {};
+    const street = a.road || a.neighbourhood || a.suburb;
+    const town = a.city || a.town || a.village || a.hamlet;
+    return street ? `Near ${street}${town ? ', ' + town : ''}` : (town ? `Near ${town}` : 'GPS trip');
+  } catch { return 'GPS trip'; }
+}
+/* One-way driving miles; falls back to straight-line × 1.25 */
+async function drivingMiles(a, b) {
+  try {
+    const r = await fetchJSON(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`, 5000);
+    if (r.code === 'Ok' && r.routes?.length) return r.routes[0].distance / 1609.344;
+  } catch (e) { console.warn('OSRM failed', e); }
+  return haversine(a, b) * 1.25;
+}
+function home() {
+  const s = state.settings;
+  return s.home_lat != null && s.home_lng != null ? { lat: Number(s.home_lat), lng: Number(s.home_lng) } : null;
+}
+async function roundTripFromHome(pos) {
+  const h = home(); if (!h) throw new Error('Set your home address in Settings first');
+  return round1((await drivingMiles(h, pos)) * 2);
+}
+
+/* =====================================================================
+   Gas price (Supabase edge function → EIA Midwest weekly via FRED)
+   ===================================================================== */
+async function resolvePrice(month, row, persist) {
+  const frozen = row && row.gas_price != null && (row.paid || row.price_source === 'manual');
+  if (frozen) return { price: Number(row.gas_price), weeks: row.price_weeks, source: row.price_source, estimate: false };
+  try {
+    const { data, error } = await sb.functions.invoke('gas-price', { body: { month } });
+    if (error) throw error;
+    if (data?.error) throw new Error(data.error);
+    if (persist && state.teen) {
+      const up = { teen_id: state.teen.id, month, gas_price: data.price, price_source: 'auto',
+                   price_weeks: data.weeks, mpg: state.settings.mpg, updated_at: new Date().toISOString() };
+      const { error: e2 } = await sb.from('months').upsert(up, { onConflict: 'teen_id,month' });
+      if (e2) console.warn(e2);
+    }
+    return { price: Number(data.price), weeks: data.weeks, source: 'auto', estimate: !!data.estimate };
+  } catch (e) {
+    console.warn('gas price lookup failed', e);
+    if (row?.gas_price != null) return { price: Number(row.gas_price), weeks: row.price_weeks, source: row.price_source, estimate: true };
+    return { price: null, weeks: 0, source: 'none', estimate: true };
+  }
+}
+function priceMeta(p) {
+  if (!p || p.price == null) return 'No price yet — tap Edit to enter one';
+  if (p.source === 'manual') return 'Entered by you';
+  if (!p.weeks) return 'Midwest avg · latest week (estimate)';
+  return `Midwest avg · ${p.weeks} week${p.weeks === 1 ? '' : 's'}${p.estimate ? ' so far' : ''}`;
+}
+
+/* =====================================================================
+   PWA (icon + manifest generated in-page)
+   ===================================================================== */
+function makeIcon(size) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d'); const u = size / 100;
+  x.fillStyle = '#1d7a57'; x.fillRect(0, 0, size, size);
+  x.fillStyle = '#fff'; x.beginPath(); x.roundRect(28*u, 22*u, 34*u, 58*u, 6*u); x.fill();
+  x.fillStyle = '#1d7a57'; x.beginPath(); x.roundRect(34*u, 29*u, 22*u, 15*u, 3*u); x.fill();
+  x.fillStyle = '#fff'; x.fillRect(24*u, 76*u, 42*u, 6*u);
+  x.strokeStyle = '#fff'; x.lineWidth = 5*u; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(62*u, 36*u); x.lineTo(72*u, 44*u); x.lineTo(72*u, 66*u);
+  x.quadraticCurveTo(72*u, 72*u, 67*u, 72*u); x.stroke();
+  return c.toDataURL('image/png');
+}
+(function setupPWA() {
+  try {
+    $('appleIcon').href = makeIcon(180);
+    const manifest = {
+      name: 'Gas Payback', short_name: 'Gas', display: 'standalone',
+      start_url: location.origin + location.pathname, scope: location.origin + '/',
+      background_color: '#f6f6f3', theme_color: '#f6f6f3',
+      icons: [{ src: makeIcon(192), sizes: '192x192', type: 'image/png' },
+              { src: makeIcon(512), sizes: '512x512', type: 'image/png' }],
+    };
+    $('manifestLink').href = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' }));
+  } catch (e) { console.warn('PWA setup skipped', e); }
+})();
+
+/* =====================================================================
+   Boot + auth
+   ===================================================================== */
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return showLogin();
+  try {
+    const { data: me, error } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+    if (error) throw error;
+    if (!me) { toast('No profile set up for this login yet.'); await sb.auth.signOut(); return showLogin(); }
+    state.me = me;
+    await loadShared();
+    if (me.role === 'teen') { state.teen = me; show('scrTeen'); initTeen(); await refreshTeen(); }
+    else {
+      const { data: teen } = await sb.from('profiles').select('*').eq('role', 'teen').limit(1).maybeSingle();
+      state.teen = teen; show('scrParent'); initParent(); await refreshParent();
+    }
+  } catch (e) { fail(e); showLogin(); }
+}
+
+function showLogin() {
+  show('scrLogin');
+  $('whoWrap').classList.remove('hidden'); $('pinWrap').classList.add('hidden');
+  $('whoList').innerHTML = CONFIG.FAMILY.map((f, i) => `<button class="who" data-i="${i}">${esc(f.name)}</button>`).join('');
+  $('whoList').querySelectorAll('.who').forEach((b) => b.onclick = () => showPin(CONFIG.FAMILY[+b.dataset.i]));
+}
+
+function showPin(person) {
+  let pin = ''; let busy = false;
+  $('whoWrap').classList.add('hidden'); $('pinWrap').classList.remove('hidden');
+  $('pinName').textContent = `Hi ${person.name} — enter your PIN`;
+  const drawDots = () => {
+    $('dots').innerHTML = Array.from({ length: CONFIG.PIN_LENGTH }, (_, i) => `<div class="dot ${i < pin.length ? 'on' : ''}"></div>`).join('');
+  };
+  const keys = ['1','2','3','4','5','6','7','8','9','back','0','del'];
+  $('pad').innerHTML = keys.map((k) =>
+    k === 'back' ? `<button class="key text" data-k="back">Back</button>` :
+    k === 'del'  ? `<button class="key text" data-k="del">⌫</button>` :
+                   `<button class="key" data-k="${k}">${k}</button>`).join('');
+  drawDots();
+  $('pad').querySelectorAll('.key').forEach((b) => b.onclick = async () => {
+    if (busy) return;
+    const k = b.dataset.k;
+    if (k === 'back') return showLogin();
+    if (k === 'del') { pin = pin.slice(0, -1); return drawDots(); }
+    if (pin.length >= CONFIG.PIN_LENGTH) return;
+    pin += k; drawDots();
+    if (pin.length === CONFIG.PIN_LENGTH) {
+      busy = true;
+      const { error } = await sb.auth.signInWithPassword({ email: person.email, password: pin });
+      busy = false;
+      if (error) {
+        pin = ''; drawDots();
+        $('dots').classList.remove('shake'); void $('dots').offsetWidth; $('dots').classList.add('shake');
+        toast(error.message.includes('Invalid') ? 'Wrong PIN' : error.message);
+      } else { show('scrLoading'); boot(); }
+    }
+  });
+}
+
+async function signOut() { await sb.auth.signOut(); location.reload(); }
+
+async function loadShared() {
+  const [s, d] = await Promise.all([
+    sb.from('settings').select('*').eq('id', 1).maybeSingle(),
+    sb.from('destinations').select('*').eq('active', true).order('sort_order').order('name'),
+  ]);
+  if (s.error) throw s.error; if (d.error) throw d.error;
+  state.settings = s.data || state.settings;
+  state.dests = d.data || [];
+}
+
+/* =====================================================================
+   TEEN
+   ===================================================================== */
+let teenWired = false;
+function initTeen() {
+  $('tHello').textContent = `Hey ${state.me.display_name}`;
+  if (teenWired) return; teenWired = true;
+  $('tLog').onclick = logPersonal;
+  $('tErrand').onclick = logErrand;
+  $('tNoteBtn').onclick = () => {
+    const n = $('tNote'); n.classList.toggle('hidden');
+    const open = !n.classList.contains('hidden'); $('tNoteBtn').classList.toggle('on', open); if (open) n.focus();
+  };
+  $('tNote').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
+  $('tMenu').onclick = () => openSheet(`
+    <h2>${esc(state.me.display_name)}</h2>
+    <button class="primary" id="shSignOut" style="background:var(--danger);color:#fff">Sign out</button>
+    <button class="soft" id="shClose" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
+      root.querySelector('#shSignOut').onclick = signOut;
+      root.querySelector('#shClose').onclick = closeSheet;
+    });
+  $('tHistBtn').onclick = async () => {
+    const h = $('tHist'); const opening = h.classList.contains('hidden');
+    h.classList.toggle('hidden'); $('tHistBtn').textContent = opening ? 'Hide past months' : 'Past months';
+    if (opening) await loadHistory($('tHist'), false);
+  };
+}
+
+function renderChips() {
+  $('tChips').innerHTML = state.dests.map((d) =>
+    `<button class="chip ${state.selectedDest === d.id ? 'on' : ''}" data-id="${d.id}">${esc(d.name)}</button>`).join('');
+  $('tChips').classList.toggle('hidden', state.dests.length === 0);
+  $('tChips').querySelectorAll('.chip').forEach((c) => c.onclick = () => {
+    state.selectedDest = state.selectedDest === c.dataset.id ? null : c.dataset.id;
+    renderChips(); renderLogSub();
+  });
+}
+function renderLogSub() {
+  const d = state.dests.find((x) => x.id === state.selectedDest);
+  if (d) {
+    const c = costFor(d.round_trip_miles, state.price?.price, mpgFor(state.monthRow));
+    $('tLogSub').textContent = `${d.name} · ${mi(d.round_trip_miles)}${c != null ? ' · ~' + money(c) : ''}`;
+  } else {
+    $('tLogSub').textContent = 'Tap when you get there';
+  }
+}
+
+async function refreshTeen() {
+  const key = monthKey();
+  try {
+    const [t, m] = await Promise.all([
+      sb.from('trips').select('*').eq('driver_id', state.me.id).eq('month', key).order('trip_at', { ascending: false }),
+      sb.from('months').select('*').eq('teen_id', state.me.id).eq('month', key).maybeSingle(),
+    ]);
+    if (t.error) throw t.error;
+    state.trips = t.data || []; state.monthRow = m.data || null;
+    renderTeen();
+    state.price = await resolvePrice(key, state.monthRow, false);
+    renderTeen();
+  } catch (e) { fail(e); }
+}
+
+function renderTeen() {
+  if (state.selectedDest && !state.dests.some((d) => d.id === state.selectedDest)) state.selectedDest = null;
+  renderChips(); renderLogSub();
+  const personal = state.trips.filter((t) => t.kind === 'personal');
+  const errands = state.trips.filter((t) => t.kind === 'errand');
+  const miles = personal.reduce((a, t) => a + Number(t.miles || 0), 0);
+  const price = state.price?.price;
+  const mpg = mpgFor(state.monthRow);
+  const owed = state.monthRow?.paid ? Number(state.monthRow.paid_amount) : costFor(miles, price, mpg);
+  $('tOwed').textContent = owed == null ? mi(miles) : money(owed);
+  const parts = [`${personal.length} trip${personal.length === 1 ? '' : 's'}`, mi(miles)];
+  if (errands.length) parts.push(`${errands.length} errand${errands.length === 1 ? '' : 's'}`);
+  if (price != null) parts.push(`$${price.toFixed(2)}/gal`);
+  $('tSub').innerHTML = state.monthRow?.paid ? `<span class="badge">Paid ✓</span>` : esc(parts.join(' · '));
+  $('tRecent').innerHTML = state.trips.length ? state.trips.map((t) => {
+    const c = costFor(t.miles, price, mpg);
+    return `<div class="item">
+      <div class="main"><div class="title">${esc(tripTitle(t))}</div>
+        <div class="meta">${esc(dayLabel(t.trip_at))}${t.note ? ' · ' + esc(t.note) : ''}</div></div>
+      <div class="right">${t.kind === 'errand' ? '<span class="tag">Helped out</span>'
+        : `<div class="amt">${c != null ? '~' + money(c) : ''}</div><div class="meta">${mi(t.miles)}</div>`}</div>
+    </div>`;
+  }).join('') : `<div class="empty">No trips yet this month.</div>`;
+}
+
+let logging = false;
+function setLogging(on, label) {
+  logging = on;
+  $('tLog').disabled = on; $('tErrand').disabled = on;
+  $('tLogTitle').textContent = on ? (label || 'Logging…') : 'Log personal trip';
+  if (!on) renderLogSub(); else $('tLogSub').textContent = '';
+}
+function clearComposer() {
+  state.selectedDest = null; $('tNote').value = ''; $('tNote').classList.add('hidden'); $('tNoteBtn').classList.remove('on');
+}
+
+async function logPersonal() {
+  if (logging) return;
+  const note = $('tNote').value.trim() || null;
+  const row = { driver_id: state.me.id, kind: 'personal', note };
+  try {
+    if (state.selectedDest) {
+      setLogging(true);
+      row.destination_id = state.selectedDest;
+    } else {
+      setLogging(true, 'Finding you…');
+      const pos = await getPosition();
+      if (pos) {
+        row.lat = pos.lat; row.lng = pos.lng;
+        const near = state.dests
+          .filter((d) => d.lat != null && d.lng != null)
+          .map((d) => ({ d, dist: haversine(pos, { lat: d.lat, lng: d.lng }) }))
+          .sort((a, b) => a.dist - b.dist)[0];
+        const h = home();
+        if (near && near.dist <= CONFIG.NEAR_SAVED_MI) {
+          row.destination_id = near.d.id;
+        } else if (h && haversine(h, pos) > CONFIG.NEAR_HOME_MI) {
+          setLogging(true, 'Measuring…');
+          const [miles, label] = await Promise.all([roundTripFromHome(pos), reverseLabel(pos)]);
+          row.miles = miles; row.destination_label = label;
+        }
+      }
+    }
+    const { data, error } = await sb.from('trips').insert(row).select().single();
+    if (error) throw error;
+    afterLog(data);
+  } catch (e) { fail(e); }
+  finally { setLogging(false); }
+}
+
+async function logErrand() {
+  if (logging) return;
+  setLogging(true);
+  try {
+    const note = $('tNote').value.trim() || null;
+    const dest = state.dests.find((d) => d.id === state.selectedDest);
+    const { data, error } = await sb.from('trips')
+      .insert({ driver_id: state.me.id, kind: 'errand', note, destination_id: dest?.id || null })
+      .select().single();
+    if (error) throw error;
+    afterLog(data);
+  } catch (e) { fail(e); }
+  finally { setLogging(false); }
+}
+
+function afterLog(trip) {
+  state.trips.unshift(trip); clearComposer(); renderTeen();
+  const c = costFor(trip.miles, state.price?.price, mpgFor(state.monthRow));
+  const msg = trip.kind === 'errand' ? 'Errand logged — thanks!'
+    : trip.source === 'default' ? 'Logged — parents will set the miles'
+    : `Logged · ${mi(trip.miles)}${c != null ? ' · ~' + money(c) : ''}`;
+  toast(msg, 'Undo', async () => {
+    const { error } = await sb.from('trips').delete().eq('id', trip.id);
+    if (error) return fail(error);
+    state.trips = state.trips.filter((t) => t.id !== trip.id); renderTeen(); toast('Removed');
+  }, 7000);
+}
+
+/* =====================================================================
+   History (shared by teen + parent)
+   ===================================================================== */
+async function loadHistory(listEl, isParent) {
+  const driverId = isParent ? state.teen?.id : state.me.id;
+  if (!driverId) return;
+  listEl.innerHTML = `<div class="empty">Loading…</div>`;
+  let q = sb.from('monthly_summary').select('*').eq('driver_id', driverId).order('month', { ascending: false });
+  if (!isParent) q = q.neq('month', monthKey());
+  const { data, error } = await q;
+  if (error) return fail(error);
+  if (!data?.length) { listEl.innerHTML = `<div class="empty">Nothing here yet.</div>`; return; }
+  const prices = await Promise.all(data.map((m) =>
+    resolvePrice(m.month, m.gas_price != null || m.paid ? m : null, isParent)));
+  const tag = isParent ? 'button' : 'div';
+  listEl.innerHTML = data.map((m, i) => {
+    const owed = m.paid && m.paid_amount != null ? Number(m.paid_amount) : costFor(m.personal_miles, prices[i].price, mpgFor(m));
+    return `<${tag} class="item" data-month="${m.month}">
+      <div class="main"><div class="title">${esc(monthLabel(m.month))}</div>
+        <div class="meta">${m.personal_trips} trips · ${mi(m.personal_miles)} · ${m.family_errands} errand${m.family_errands === 1 ? '' : 's'}</div></div>
+      <div class="right"><div class="amt">${money(owed)}</div>
+        <div class="meta">${m.paid ? '<span class="tag">Paid ✓</span>' : 'Not paid'}</div></div>
+    </${tag}>`;
+  }).join('');
+  if (isParent) listEl.querySelectorAll('.item').forEach((b) => b.onclick = () => {
+    state.viewMonth = b.dataset.month; switchTab('pMonth'); refreshParentMonth();
+  });
+}
+
+/* =====================================================================
+   PARENT
+   ===================================================================== */
+let parentWired = false;
+function initParent() {
+  $('sWho').textContent = state.me.display_name;
+  if (parentWired) return; parentWired = true;
+  document.querySelectorAll('.tab').forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
+  $('pPrev').onclick = () => { state.viewMonth = shiftMonth(state.viewMonth, -1); refreshParentMonth(); };
+  $('pNext').onclick = () => { state.viewMonth = shiftMonth(state.viewMonth, 1); refreshParentMonth(); };
+  $('pRefresh').onclick = refreshParent;
+  $('pPaid').onclick = togglePaid;
+  $('pGas').onclick = openPriceSheet;
+  $('pAdd').onclick = () => openTripSheet(null);
+  $('sSignOut').onclick = signOut;
+  $('sHomeSet').onclick = setHome;
+  $('sMpg').onchange = () => saveSetting({ mpg: Math.max(1, Number($('sMpg').value || 25)) }, 'MPG saved');
+  $('sDefMiles').onchange = () => saveSetting({ default_miles: Math.max(0, Number($('sDefMiles').value || 0)) }, 'Saved');
+  $('sAddDest').onclick = () => openDestSheet(null);
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  ['pMonth', 'pHistory', 'pSettings'].forEach((id) => $(id).classList.toggle('hidden', id !== tab));
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  window.scrollTo(0, 0);
+  if (tab === 'pHistory') loadHistory($('pHistList'), true);
+  if (tab === 'pSettings') renderSettings();
+}
+
+async function refreshParent() {
+  try { await loadShared(); } catch (e) { return fail(e); }
+  $('pSetupNote').classList.toggle('hidden', !!home());
+  await refreshParentMonth();
+  if (state.tab === 'pHistory') loadHistory($('pHistList'), true);
+  if (state.tab === 'pSettings') renderSettings();
+}
+
+async function refreshParentMonth() {
+  $('pMonthLabel').textContent = monthLabel(state.viewMonth);
+  $('pNext').style.visibility = state.viewMonth >= monthKey() ? 'hidden' : 'visible';
+  if (!state.teen) { $('pTrips').innerHTML = `<div class="empty">No teen profile found.</div>`; return; }
+  try {
+    const [t, m] = await Promise.all([
+      sb.from('trips').select('*').eq('driver_id', state.teen.id).eq('month', state.viewMonth).order('trip_at', { ascending: false }),
+      sb.from('months').select('*').eq('teen_id', state.teen.id).eq('month', state.viewMonth).maybeSingle(),
+    ]);
+    if (t.error) throw t.error;
+    state.pTrips = t.data || []; state.pMonthRow = m.data || null;
+    renderParentMonth();
+    state.pPrice = await resolvePrice(state.viewMonth, state.pMonthRow, true);
+    renderParentMonth();
+  } catch (e) { fail(e); }
+}
+
+function parentTotals() {
+  const personal = state.pTrips.filter((t) => t.kind === 'personal');
+  const errands = state.pTrips.filter((t) => t.kind === 'errand');
+  const miles = round1(personal.reduce((a, t) => a + Number(t.miles || 0), 0));
+  const mpg = mpgFor(state.pMonthRow);
+  const owed = costFor(miles, state.pPrice?.price, mpg);
+  return { personal, errands, miles, mpg, owed };
+}
+
+function renderParentMonth() {
+  const { personal, errands, miles, mpg, owed } = parentTotals();
+  const row = state.pMonthRow;
+  $('pOwed').textContent = row?.paid && row.paid_amount != null ? money(row.paid_amount) : money(owed);
+  $('pOwedSub').textContent = row?.paid
+    ? `Paid ${row.paid_at ? new Date(row.paid_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}`
+    : `${mi(miles)} ÷ ${mpg} mpg × gas price`;
+  $('pPersonal').textContent = personal.length;
+  $('pMiles').textContent = Math.round(miles);
+  $('pErrands').textContent = errands.length;
+  const p = state.pPrice;
+  $('pGasPrice').textContent = p?.price != null ? `Gas $${Number(p.price).toFixed(3)}/gal` : 'Gas price';
+  $('pGasMeta').textContent = state.pPrice ? priceMeta(p) : 'Looking up…';
+  const btn = $('pPaid');
+  if (row?.paid) { btn.textContent = `Paid ✓ ${money(row.paid_amount)}`; btn.classList.add('done'); btn.disabled = false; }
+  else { btn.textContent = owed != null ? `Mark paid · ${money(owed)}` : 'Mark paid'; btn.classList.remove('done'); btn.disabled = owed == null; }
+
+  $('pTrips').innerHTML = state.pTrips.length ? state.pTrips.map((t) => {
+    const c = costFor(t.miles, p?.price, mpg);
+    const flag = t.kind === 'personal' && t.source === 'default' ? ' · <span class="tag warn">set miles</span>' : '';
+    return `<button class="item" data-id="${t.id}">
+      <div class="main"><div class="title">${esc(tripTitle(t))}</div>
+        <div class="meta">${esc(dayLabel(t.trip_at))}${t.note ? ' · ' + esc(t.note) : ''}${flag}</div></div>
+      <div class="right">${t.kind === 'errand' ? '<span class="tag">Errand</span>'
+        : `<div class="amt">${money(c)}</div><div class="meta">${mi(t.miles)}</div>`}</div>
+    </button>`;
+  }).join('') : `<div class="empty">No trips this month.</div>`;
+  $('pTrips').querySelectorAll('.item').forEach((b) => b.onclick = () =>
+    openTripSheet(state.pTrips.find((t) => t.id === b.dataset.id)));
+}
+
+async function togglePaid() {
+  const row = state.pMonthRow; const month = state.viewMonth;
+  try {
+    if (row?.paid) {
+      if (!confirm(`Mark ${monthLabel(month)} as not paid?`)) return;
+      const { error } = await sb.from('months').update({ paid: false, paid_amount: null, paid_at: null, paid_by: null })
+        .eq('teen_id', state.teen.id).eq('month', month);
+      if (error) throw error;
+      toast('Marked not paid');
+    } else {
+      const { owed, mpg } = parentTotals();
+      if (owed == null) return toast('Need a gas price first');
+      const p = state.pPrice;
+      const { error } = await sb.from('months').upsert({
+        teen_id: state.teen.id, month, paid: true, paid_amount: owed, paid_at: new Date().toISOString(),
+        paid_by: state.me.id, mpg, gas_price: p.price, price_source: p.source === 'manual' ? 'manual' : 'auto',
+        price_weeks: p.weeks || 0, updated_at: new Date().toISOString(),
+      }, { onConflict: 'teen_id,month' });
+      if (error) throw error;
+      toast(`${monthLabel(month)} paid · ${money(owed)}`);
+    }
+    await refreshParentMonth();
+  } catch (e) { fail(e); }
+}
+
+function openPriceSheet() {
+  const p = state.pPrice || {};
+  const paid = !!state.pMonthRow?.paid;
+  openSheet(`
+    <h2>Gas price · ${esc(monthLabel(state.viewMonth))}</h2>
+    ${paid ? '<div class="notice">This month is marked paid, so its price is locked. Un-mark paid to change it.</div>' : ''}
+    <div class="field"><label>Price per gallon</label>
+      <div class="money"><input class="input" id="gPrice" type="number" inputmode="decimal" step="0.001" min="0" value="${p.price != null ? Number(p.price).toFixed(3) : ''}" ${paid ? 'disabled' : ''}></div>
+      <div class="hint">${esc(priceMeta(p))}. Auto uses the EIA weekly average for regular gas in the Midwest region (includes Iowa).</div>
+    </div>
+    <div class="sheet-actions">
+      <button class="soft" id="gAuto" ${paid ? 'disabled' : ''}>Use Midwest average</button>
+      <button class="primary" id="gSave" ${paid ? 'disabled' : ''}>Save my price</button>
+    </div>
+    <button class="soft" id="gCancel" style="width:100%;margin-top:10px">Close</button>`, (root) => {
+    const q = (s) => root.querySelector(s);
+    q('#gCancel').onclick = closeSheet;
+    if (paid) return;
+    q('#gSave').onclick = async () => {
+      const v = Number(q('#gPrice').value);
+      if (!(v > 0)) return toast('Enter a price');
+      const { error } = await sb.from('months').upsert({
+        teen_id: state.teen.id, month: state.viewMonth, gas_price: v, price_source: 'manual',
+        price_weeks: 0, mpg: state.settings.mpg, updated_at: new Date().toISOString(),
+      }, { onConflict: 'teen_id,month' });
+      if (error) return fail(error);
+      closeSheet(); toast('Price saved'); refreshParentMonth();
+    };
+    q('#gAuto').onclick = async () => {
+      if (state.pMonthRow) {
+        const { error } = await sb.from('months').update({ price_source: 'auto' })
+          .eq('teen_id', state.teen.id).eq('month', state.viewMonth);
+        if (error) return fail(error);
+      }
+      closeSheet(); toast('Using Midwest average'); refreshParentMonth();
+    };
+  });
+}
+
+/* ---------- Trip add / edit ---------- */
+function openTripSheet(trip) {
+  const isNew = !trip;
+  const t = trip || { kind: 'personal', destination_id: null, destination_label: '', miles: '', note: '', trip_at: new Date().toISOString() };
+  let kind = t.kind;
+  const destOpts = `<option value="">Other / custom</option>` + state.dests.map((d) =>
+    `<option value="${d.id}" ${d.id === t.destination_id ? 'selected' : ''}>${esc(d.name)} · ${mi(d.round_trip_miles)}</option>`).join('');
+  openSheet(`
+    <h2>${isNew ? 'Add trip' : 'Edit trip'}</h2>
+    <div class="field"><div class="seg" id="fKind"><button data-k="personal">Personal</button><button data-k="errand">Family errand</button></div></div>
+    <div class="field"><label>Saved place</label><select class="input" id="fDest">${destOpts}</select></div>
+    <div class="field"><label>Label</label><input class="input" id="fLabel" maxlength="40" value="${esc(t.destination_label || '')}" placeholder="e.g. Friend's house"></div>
+    <div class="field"><label>Look up miles by address (optional)</label>
+      <div class="inline"><input class="input" id="fAddr" placeholder="Address"><button class="soft" id="fCalc">Calc</button></div></div>
+    <div class="field"><label>Round-trip miles</label><input class="input" id="fMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${t.miles !== '' && t.miles != null ? Number(t.miles).toFixed(1) : ''}" placeholder="${Number(state.settings.default_miles).toFixed(1)}">
+      ${trip?.source ? `<div class="hint">Logged by ${esc({ saved: 'saved place', gps: 'GPS', default: 'default (no location)', manual: 'parent' }[trip.source] || trip.source)}</div>` : ''}</div>
+    <div class="field"><label>When</label><input class="input" id="fWhen" type="datetime-local" value="${toLocalInput(t.trip_at)}"></div>
+    <div class="field"><label>Note</label><input class="input" id="fNote" maxlength="200" value="${esc(t.note || '')}"></div>
+    <div class="sheet-actions">
+      ${isNew ? '' : '<button class="danger-btn" id="fDel">Delete</button>'}
+      <button class="primary" id="fSave">${isNew ? 'Add trip' : 'Save'}</button>
+    </div>
+    <button class="soft" id="fCancel" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
+    const q = (s) => root.querySelector(s);
+    const drawKind = () => q('#fKind').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.k === kind));
+    q('#fKind').querySelectorAll('button').forEach((b) => b.onclick = () => { kind = b.dataset.k; drawKind(); });
+    drawKind();
+    q('#fDest').onchange = () => {
+      const d = state.dests.find((x) => x.id === q('#fDest').value);
+      if (d) { q('#fLabel').value = d.name; q('#fMiles').value = Number(d.round_trip_miles).toFixed(1); }
+    };
+    q('#fCalc').onclick = async () => {
+      const addr = q('#fAddr').value.trim(); if (!addr) return toast('Enter an address');
+      q('#fCalc').disabled = true; q('#fCalc').textContent = '…';
+      try {
+        const g = await geocode(addr);
+        q('#fMiles').value = (await roundTripFromHome(g)).toFixed(1);
+        if (!q('#fLabel').value) q('#fLabel').value = addr.split(',')[0].slice(0, 40);
+      } catch (e) { fail(e); }
+      finally { q('#fCalc').disabled = false; q('#fCalc').textContent = 'Calc'; }
+    };
+    q('#fCancel').onclick = closeSheet;
+    q('#fSave').onclick = async () => {
+      const when = q('#fWhen').value ? new Date(q('#fWhen').value) : new Date();
+      const milesVal = q('#fMiles').value === '' ? null : Math.max(0, Number(q('#fMiles').value));
+      const row = {
+        kind,
+        destination_id: q('#fDest').value || null,
+        destination_label: q('#fLabel').value.trim() || null,
+        note: q('#fNote').value.trim() || null,
+        trip_at: when.toISOString(),
+      };
+      if (milesVal != null) {
+        row.miles = milesVal;
+        if (isNew || Number(trip.miles) !== milesVal) row.source = 'manual';
+      }
+      try {
+        const res = isNew
+          ? await sb.from('trips').insert({ ...row, driver_id: state.teen.id })
+          : await sb.from('trips').update(row).eq('id', t.id);
+        if (res.error) throw res.error;
+        closeSheet(); toast(isNew ? 'Trip added' : 'Saved');
+        state.viewMonth = monthKey(when); await refreshParentMonth();
+      } catch (e) { fail(e); }
+    };
+    if (!isNew) q('#fDel').onclick = async () => {
+      if (!confirm('Delete this trip?')) return;
+      const { error } = await sb.from('trips').delete().eq('id', t.id);
+      if (error) return fail(error);
+      closeSheet(); toast('Trip deleted'); await refreshParentMonth();
+    };
+  });
+}
+
+/* ---------- Settings ---------- */
+function renderSettings() {
+  const s = state.settings;
+  $('sHome').value = s.home_address || '';
+  $('sHomeHint').textContent = home() ? 'Location set ✓' : 'Not set yet';
+  $('sMpg').value = Number(s.mpg || 25);
+  $('sDefMiles').value = Number(s.default_miles || 0);
+  const list = $('sDests');
+  list.innerHTML = state.dests.length ? state.dests.map((d) => `
+    <button class="item" data-id="${d.id}">
+      <div class="main"><div class="title">${esc(d.name)}</div><div class="meta">${esc(d.address || 'No address')}</div></div>
+      <div class="right"><div class="amt">${mi(d.round_trip_miles)}</div></div>
+    </button>`).join('') : `<div class="empty">No saved places yet.</div>`;
+  list.querySelectorAll('.item').forEach((b) => b.onclick = () => openDestSheet(state.dests.find((d) => d.id === b.dataset.id)));
+}
+
+async function saveSetting(patch, msg) {
+  const { error } = await sb.from('settings').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', 1);
+  if (error) return fail(error);
+  Object.assign(state.settings, patch); toast(msg, null, null, 1500);
+}
+
+async function setHome() {
+  const addr = $('sHome').value.trim(); if (!addr) return toast('Enter your address');
+  $('sHomeSet').disabled = true; $('sHomeSet').textContent = '…';
+  try {
+    const g = await geocode(addr);
+    const { error } = await sb.from('settings').update({ home_address: addr, home_lat: g.lat, home_lng: g.lng, updated_at: new Date().toISOString() }).eq('id', 1);
+    if (error) throw error;
+    Object.assign(state.settings, { home_address: addr, home_lat: g.lat, home_lng: g.lng });
+    // Re-measure saved places from the new home
+    for (const d of state.dests.filter((x) => x.lat != null && x.lng != null)) {
+      const miles = await roundTripFromHome({ lat: d.lat, lng: d.lng });
+      await sb.from('destinations').update({ round_trip_miles: miles }).eq('id', d.id);
+      d.round_trip_miles = miles;
+    }
+    $('pSetupNote').classList.add('hidden');
+    renderSettings(); toast('Home set');
+  } catch (e) { fail(e); }
+  finally { $('sHomeSet').disabled = false; $('sHomeSet').textContent = 'Set'; }
+}
+
+function openDestSheet(dest) {
+  const isNew = !dest;
+  const d = dest || { name: '', address: '', round_trip_miles: '' };
+  let geo = dest && dest.lat != null ? { lat: dest.lat, lng: dest.lng } : null;
+  openSheet(`
+    <h2>${isNew ? 'Add place' : 'Edit place'}</h2>
+    <div class="field"><label>Name (what Jaden taps)</label><input class="input" id="dName" maxlength="40" value="${esc(d.name)}" placeholder="e.g. Friend's house"></div>
+    <div class="field"><label>Address</label>
+      <div class="inline"><input class="input" id="dAddr" value="${esc(d.address || '')}" placeholder="Street, city"><button class="soft" id="dCalc">Calc</button></div>
+      <div class="hint" id="dHint">${geo ? 'Location set ✓' : 'Tap Calc to measure from home'}</div></div>
+    <div class="field"><label>Round-trip miles</label><input class="input" id="dMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${d.round_trip_miles !== '' ? Number(d.round_trip_miles).toFixed(1) : ''}"></div>
+    <div class="sheet-actions">
+      ${isNew ? '' : '<button class="danger-btn" id="dDel">Remove</button>'}
+      <button class="primary" id="dSave">${isNew ? 'Add place' : 'Save'}</button>
+    </div>
+    <button class="soft" id="dCancel" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
+    const q = (s) => root.querySelector(s);
+    const calc = async () => {
+      const addr = q('#dAddr').value.trim(); if (!addr) throw new Error('Enter an address');
+      q('#dHint').textContent = 'Measuring…';
+      const g = await geocode(addr); geo = { lat: g.lat, lng: g.lng };
+      q('#dMiles').value = (await roundTripFromHome(geo)).toFixed(1);
+      q('#dHint').textContent = `Found: ${g.display.split(',').slice(0, 3).join(',')}`;
+    };
+    q('#dAddr').oninput = () => { geo = null; q('#dHint').textContent = 'Tap Calc to measure from home'; };
+    q('#dCalc').onclick = () => calc().catch((e) => { q('#dHint').textContent = ''; fail(e); });
+    q('#dCancel').onclick = closeSheet;
+    q('#dSave').onclick = async () => {
+      const name = q('#dName').value.trim(); if (!name) return toast('Enter a name');
+      try {
+        if (!geo && q('#dAddr').value.trim() && q('#dMiles').value === '') await calc();
+        const row = {
+          name, address: q('#dAddr').value.trim() || null,
+          lat: geo?.lat ?? null, lng: geo?.lng ?? null,
+          round_trip_miles: Math.max(0, Number(q('#dMiles').value || 0)),
+        };
+        if (isNew) row.sort_order = state.dests.reduce((m, x) => Math.max(m, x.sort_order || 0), 0) + 1;
+        const res = isNew ? await sb.from('destinations').insert(row) : await sb.from('destinations').update(row).eq('id', dest.id);
+        if (res.error) throw res.error;
+        await loadShared(); closeSheet(); renderSettings(); toast(isNew ? 'Place added' : 'Saved');
+      } catch (e) { fail(e); }
+    };
+    if (!isNew) q('#dDel').onclick = async () => {
+      if (!confirm('Remove this place? Past trips keep their miles.')) return;
+      const { error } = await sb.from('destinations').update({ active: false }).eq('id', dest.id);
+      if (error) return fail(error);
+      await loadShared(); closeSheet(); renderSettings();
+    };
+  });
+}
+
+/* ---------- Sheet helpers ---------- */
+function openSheet(html, wire) {
+  const root = $('sheetRoot');
+  root.innerHTML = `<div class="overlay" id="ov"><div class="sheet">${html}</div></div>`;
+  $('ov').onclick = (e) => { if (e.target.id === 'ov') closeSheet(); };
+  wire(root);
+}
+function closeSheet() { $('sheetRoot').innerHTML = ''; }
+
+/* ---------- Refresh when reopened from home screen ---------- */
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !state.me || logging) return;
+  try { await loadShared(); } catch { return; }
+  if (state.me.role === 'teen') refreshTeen(); else refreshParent();
+});
+
+boot();
+</script>
 </body>
 </html>
