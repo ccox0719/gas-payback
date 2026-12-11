@@ -124,6 +124,13 @@
   .big strong { font: 700 28px/1 var(--font); }
   .big small { font-size: 16px; opacity: .88; }
   .row-actions { display: flex; gap: 10px; margin-top: 10px; }
+  .note-link { align-self: flex-start; padding: 12px 2px 0; }
+  .note-link.on { color: var(--ink); }
+  .quick-miles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .quick-miles button { height: 44px; min-width: 64px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); font: 600 18px/1 var(--digits); }
+  .quick-miles button.on { background: var(--asphalt); color: var(--lane); border-color: var(--asphalt); }
+  .big-input { font: 700 34px/1 var(--digits); height: 64px; text-align: center; }
+  .est { text-align: center; color: var(--muted); font-size: 16px; margin: 4px 0 14px; min-height: 22px; }
   .soft { flex: 1; height: 54px; border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line); font-size: 17px; font-weight: 600; }
   .soft:active { background: var(--line); }
   .soft:disabled { opacity: .6; }
@@ -291,10 +298,7 @@
   <div class="places" id="tPlaces"></div>
   <div class="places-hint hidden" id="tPlacesHint">Ask Mom or Dad to add the places you go a lot. Each one becomes a one-tap button here.</div>
   <input class="note-input hidden" id="tNote" maxlength="200" placeholder="Add a note before you tap (optional)" enterkeyhint="done">
-  <div class="row-actions">
-    <button class="soft" id="tErrand">Family errand (free)</button>
-    <button class="soft narrow" id="tNoteBtn" aria-label="Add a note"><svg><use href="#i-note"/></svg></button>
-  </div>
+  <button class="linkish note-link" id="tNoteBtn"><svg width="16" height="16" style="vertical-align:-2px;margin-right:6px"><use href="#i-note"/></svg>Add a note to the next trip</button>
   <h2 class="section-label">Trips this month</h2>
   <div class="list" id="tRecent"></div>
   <button class="linkish" id="tHistBtn">Past months</button>
@@ -318,7 +322,7 @@
         <div class="gauges">
           <div><div class="n" id="pPersonal">0</div><div class="l">Personal trips</div></div>
           <div><div class="n" id="pMiles">0</div><div class="l">Miles</div></div>
-          <div><div class="n" id="pErrands">0</div><div class="l">Errands</div></div>
+          <div><div class="n" id="pGallons">0</div><div class="l">Gallons</div></div>
         </div>
         <div class="pump-head" style="padding:6px 0 10px"><span id="pOwedSub"></span></div>
       </div>
@@ -628,7 +632,6 @@ let teenWired = false;
 function initTeen() {
   $('tHello').textContent = `Hey ${state.me.display_name}`;
   if (teenWired) return; teenWired = true;
-  $('tErrand').onclick = logErrand;
   $('tFrom').querySelectorAll('button').forEach((b) => b.onclick = () => { state.origin = b.dataset.o; renderPlaces(); });
   $('tNoteBtn').onclick = () => {
     const n = $('tNote'); n.classList.toggle('hidden');
@@ -669,11 +672,11 @@ function renderPlaces() {
   const wide = state.dests.length % 2 === 0 ? ' wide' : '';
   tiles.push(`<button class="place other${wide}" data-id="">
       <span class="nm">Somewhere else</span>
-      <span class="cost">Mom or Dad will fill in the miles</span>
+      <span class="cost">Type in the miles</span>
     </button>`);
   $('tPlaces').innerHTML = tiles.join('');
   $('tPlacesHint').classList.toggle('hidden', state.dests.length > 0);
-  $('tPlaces').querySelectorAll('.place').forEach((b) => b.onclick = () => logPlace(b.dataset.id || null, b));
+  $('tPlaces').querySelectorAll('.place').forEach((b) => b.onclick = () => b.dataset.id ? logPlace(b.dataset.id, b) : openElsewhereSheet());
 }
 
 async function refreshTeen() {
@@ -701,7 +704,6 @@ function tripMeta(t) {
 function renderTeen() {
   renderPlaces();
   const personal = state.trips.filter((t) => t.kind === 'personal');
-  const errands = state.trips.filter((t) => t.kind === 'errand');
   const miles = personal.reduce((a, t) => a + Number(t.miles || 0), 0);
   const price = state.price?.price;
   const mpg = mpgFor(state.monthRow);
@@ -712,8 +714,7 @@ function renderTeen() {
   $('tTrips').textContent = personal.length;
   $('tMiles').textContent = Math.round(miles);
   $('tPrice').textContent = price != null ? `$${price.toFixed(2)}` : '—';
-  $('tSub').innerHTML = state.monthRow?.paid ? `<span class="badge">Paid</span>`
-    : (errands.length ? `${errands.length} errand${errands.length === 1 ? '' : 's'} helped` : '');
+  $('tSub').innerHTML = state.monthRow?.paid ? `<span class="badge">Paid</span>` : '';
   $('tRecent').innerHTML = state.trips.length ? state.trips.map((t) => {
     const c = costFor(t.miles, price, mpg);
     return `<div class="item">
@@ -727,7 +728,6 @@ function renderTeen() {
 let logging = false;
 function setBusy(on, tile) {
   logging = on;
-  $('tErrand').disabled = on;
   $('tPlaces').querySelectorAll('.place').forEach((b) => { b.disabled = on; });
   if (on && tile) tile.querySelector('.cost').textContent = 'Logging…';
 }
@@ -739,7 +739,7 @@ async function logPlace(destId, tile) {
   if (logging) return;
   setBusy(true, tile);
   const row = { driver_id: state.me.id, kind: 'personal', origin: state.origin, note: $('tNote').value.trim() || null };
-  if (destId) row.destination_id = destId; else row.destination_label = 'Somewhere else';
+  row.destination_id = destId;
   try {
     const { data, error } = await sb.from('gas_trips').insert(row).select().single();
     if (error) throw error;
@@ -748,25 +748,55 @@ async function logPlace(destId, tile) {
   finally { setBusy(false); }
 }
 
-async function logErrand() {
+/* "Somewhere else": ask where + how many miles (round trip), then log */
+function openElsewhereSheet() {
   if (logging) return;
-  setBusy(true);
-  try {
-    const { data, error } = await sb.from('gas_trips')
-      .insert({ driver_id: state.me.id, kind: 'errand', origin: state.origin, note: $('tNote').value.trim() || null })
-      .select().single();
-    if (error) throw error;
-    afterLog(data);
-  } catch (e) { fail(e); }
-  finally { setBusy(false); }
+  const fromSchool = state.origin === 'school';
+  const presets = [5, 10, 15, 20, 30];
+  openSheet(`
+    <h2>Somewhere else</h2>
+    <div class="field"><label for="eWhere">Where did you go?</label>
+      <input class="input" id="eWhere" maxlength="40" placeholder="e.g. Jordan Creek mall" autocomplete="off"></div>
+    <div class="field"><label for="eMiles">${fromSchool ? 'Miles from school, there, then home' : 'Miles there and back home'}</label>
+      <input class="input big-input" id="eMiles" type="number" inputmode="decimal" step="0.5" min="0" max="300" placeholder="0">
+      <div class="quick-miles" id="eQuick">${presets.map((m) => `<button data-m="${m}">${m}</button>`).join('')}</div></div>
+    <div class="est" id="eEst"></div>
+    <button class="primary" id="eSave" disabled>Log trip</button>
+    <button class="soft" id="eCancel" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
+    const q = (s) => root.querySelector(s);
+    const update = () => {
+      const m = Number(q('#eMiles').value);
+      const c = m > 0 ? costFor(m, state.price?.price, mpgFor(state.monthRow)) : null;
+      q('#eEst').textContent = m > 0 ? (c != null ? `About ${money(c)}` : `${m} miles`) : '';
+      q('#eSave').disabled = !(m > 0);
+      q('#eQuick').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.m) === m));
+    };
+    q('#eMiles').oninput = update;
+    q('#eQuick').querySelectorAll('button').forEach((b) => b.onclick = () => { q('#eMiles').value = b.dataset.m; update(); });
+    q('#eCancel').onclick = closeSheet;
+    q('#eSave').onclick = async () => {
+      const miles = Math.min(300, Math.max(0, Number(q('#eMiles').value)));
+      if (!(miles > 0)) return;
+      q('#eSave').disabled = true; q('#eSave').textContent = 'Logging…';
+      const row = {
+        driver_id: state.me.id, kind: 'personal', origin: state.origin, miles, source: 'manual',
+        destination_label: q('#eWhere').value.trim() || 'Somewhere else',
+        note: $('tNote').value.trim() || null,
+      };
+      try {
+        const { data, error } = await sb.from('gas_trips').insert(row).select().single();
+        if (error) throw error;
+        closeSheet(); afterLog(data);
+      } catch (e) { fail(e); q('#eSave').disabled = false; q('#eSave').textContent = 'Log trip'; }
+    };
+    setTimeout(() => q('#eWhere').focus(), 50);
+  });
 }
 
 function afterLog(trip) {
   state.trips.unshift(trip); clearComposer(); renderTeen();
   const c = costFor(trip.miles, state.price?.price, mpgFor(state.monthRow));
-  const msg = trip.kind === 'errand' ? 'Errand logged. Thanks!'
-    : trip.source === 'default' ? 'Logged. Mom or Dad will add the miles.'
-    : `Logged ${tripTitle(trip)}${c != null ? ', ' + money(c) : ''}`;
+  const msg = `Logged ${tripTitle(trip)}${c != null ? ', ' + money(c) : ''}`;
   toast(msg, 'Undo', async () => {
     const { error } = await sb.from('gas_trips').delete().eq('id', trip.id);
     if (error) return fail(error);
@@ -793,7 +823,7 @@ async function loadHistory(listEl, isParent) {
     const owed = m.paid && m.paid_amount != null ? Number(m.paid_amount) : costFor(m.personal_miles, prices[i].price, mpgFor(m));
     return `<${tag} class="item" data-month="${m.month}">
       <div class="main"><div class="title">${esc(monthLabel(m.month))}</div>
-        <div class="meta">${m.personal_trips} trips · ${mi(m.personal_miles)} · ${m.family_errands} errand${m.family_errands === 1 ? '' : 's'}</div></div>
+        <div class="meta">${m.personal_trips} trip${m.personal_trips === 1 ? '' : 's'} · ${mi(m.personal_miles)}</div></div>
       <div class="right"><div class="amt">${money(owed)}</div>
         <div class="meta">${m.paid ? '<span class="tag">Paid</span>' : 'Not paid yet'}</div></div>
     </${tag}>`;
@@ -900,7 +930,7 @@ function renderParentMonth() {
     : `${mi(miles)} ÷ ${mpg} mpg × gas price`;
   $('pPersonal').textContent = personal.length;
   $('pMiles').textContent = Math.round(miles);
-  $('pErrands').textContent = errands.length;
+  $('pGallons').textContent = mpg ? (miles / mpg).toFixed(1) : '—';
   const p = state.pPrice;
   $('pGasPrice').textContent = p?.price != null ? `Gas price $${Number(p.price).toFixed(2)} a gallon` : 'Gas price';
   $('pGasMeta').textContent = state.pPrice ? priceMeta(p) : 'Looking up…';
@@ -995,7 +1025,6 @@ function openTripSheet(trip) {
     `<option value="${d.id}" ${d.id === t.destination_id ? 'selected' : ''}>${esc(d.name)} · ${mi(d.round_trip_miles)}</option>`).join('');
   openSheet(`
     <h2>${isNew ? 'Add trip' : 'Edit trip'}</h2>
-    <div class="field"><div class="seg" id="fKind"><button data-k="personal">Personal</button><button data-k="errand">Family errand</button></div></div>
     <div class="field"><label>Leaving from</label><div class="seg" id="fOrigin"><button data-o="home">Home</button><button data-o="school">School</button></div></div>
     <div class="field"><label>Saved place</label><select class="input" id="fDest">${destOpts}</select></div>
     <div class="field"><label>Label</label><input class="input" id="fLabel" maxlength="40" value="${esc(t.destination_label || '')}" placeholder="e.g. Friend's house"></div>
@@ -1011,9 +1040,6 @@ function openTripSheet(trip) {
     </div>
     <button class="soft" id="fCancel" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
     const q = (s) => root.querySelector(s);
-    const drawKind = () => q('#fKind').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.k === kind));
-    q('#fKind').querySelectorAll('button').forEach((b) => b.onclick = () => { kind = b.dataset.k; drawKind(); });
-    drawKind();
     const fillDestMiles = () => {
       const d = state.dests.find((x) => x.id === q('#fDest').value);
       if (d) { q('#fLabel').value = d.name; q('#fMiles').value = placeMiles(d, origin).toFixed(1); }
