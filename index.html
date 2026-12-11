@@ -211,7 +211,8 @@
   .field .hint { font-size: 14px; color: var(--muted); }
   .input { height: 50px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--card); font-size: 17px; width: 100%; }
   .inline { display: flex; gap: 8px; }
-  .inline .input { flex: 1; min-width: 0; }
+  .inline > .input { flex: 1; min-width: 0; }
+  .field .input { flex: none; }
   .inline .soft { flex: 0 0 auto; padding: 0 18px; height: 50px; border-radius: var(--r-sm); }
   .money { position: relative; }
   .money::before { content: "$"; position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); }
@@ -356,7 +357,7 @@
         </div>
         <div class="inline">
           <div class="field" style="flex:1"><label for="sMpg">Car MPG</label><input class="input" id="sMpg" type="number" inputmode="decimal" step="0.5" min="1"></div>
-          <div class="field" style="flex:1"><label for="sDefMiles">Miles if unknown</label><input class="input" id="sDefMiles" type="number" inputmode="decimal" step="1" min="0"></div>
+          <div class="field" style="flex:1"><label for="sDefMiles">Default trip miles</label><input class="input" id="sDefMiles" type="number" inputmode="decimal" step="1" min="0"></div>
         </div>
         <div class="field" style="margin-bottom:0"><label for="sAdjust">Ankeny price adjustment ($/gal)</label>
           <input class="input" id="sAdjust" type="number" inputmode="decimal" step="0.05" min="-2" max="2">
@@ -1241,7 +1242,7 @@ function openPinSheet() {
       if (!new RegExp(`^\\d{${n}}$`).test(a)) return toast(`Passcode must be ${n} digits`);
       if (a !== b) return toast('Passcodes don’t match');
       q('#pinSave').disabled = true;
-      const { error } = await sb.auth.updateUser({ password: a });
+      const { error } = await sb.rpc('gas_set_passcode', { new_passcode: a });
       q('#pinSave').disabled = false;
       if (error) return fail(error);
       closeSheet(); toast('Passcode updated');
