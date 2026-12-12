@@ -4,33 +4,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Gas Payback</title>
-<meta name="theme-color" content="#0C1714">
+<meta name="theme-color" content="#F3F3F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E0E10" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Gas Payback">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-  /* Minimal dark — same calm layout as Treasured, evergreen + amber instead of slate */
+  /* Card-based health-app look: light gray page, white rounded cards, colored section titles,
+     warm cream stat tiles. Follows the phone's light/dark setting. */
   :root {
-    --bg: #0C1714;
-    --surface: #13221D;
-    --surface-2: #1A2D27;
-    --line: #233830;
-    --ink: #ECF3EF;
-    --muted: #8BA39A;
-    --accent: #F4B740;      /* amber: the number, selected state, primary action */
-    --accent-ink: #1B1405;
-    --accent-soft: rgba(244,183,64,.14);
-    --good: #5BC79A; --warn: #F0B357; --warn-soft: rgba(240,179,87,.12); --danger: #F07A64;
-    --r-lg: 20px; --r-md: 14px; --r-sm: 10px;
+    --bg: #F3F3F5;
+    --surface: #FFFFFF;
+    --surface-2: #FCF6EE;     /* warm cream tiles */
+    --field: #F5F5F7;
+    --line: #ECECEF;
+    --ink: #1D1D20;
+    --muted: #8E8E93;
+    --orange: #E6A04A;        /* section titles: money */
+    --green: #4CB96B;         /* active tab, go */
+    --blue: #5B9FD6;          /* section titles: trips */
+    --red: #E05561;
+    --accent: #E6A04A;
+    --accent-ink: #FFFFFF;
+    --good: #3FA85E; --warn: #C9861E; --warn-soft: #FDF3E3; --danger: #D9493E;
+    --shadow: 0 1px 2px rgba(0,0,0,.03);
+    --r-xl: 24px; --r-lg: 18px; --r-md: 14px; --r-sm: 12px;
     --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom);
     --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-    --digits: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
-    color-scheme: dark;
+    --digits: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0E0E10; --surface: #1C1C1F; --surface-2: #2A2520; --field: #26262A; --line: #2E2E33;
+      --ink: #F2F2F5; --muted: #98989F;
+      --orange: #F0AE5C; --green: #5ACB79; --blue: #74B3E8; --red: #F06D78;
+      --accent: #F0AE5C; --accent-ink: #1E1405;
+      --good: #5ACB79; --warn: #F0B357; --warn-soft: #2E2518; --danger: #F07A64;
+      --shadow: none;
+    }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
@@ -41,68 +58,78 @@
   .hidden { display: none !important; }
   .screen {
     max-width: 480px; margin: 0 auto; min-height: 100%;
-    padding: calc(var(--safe-t) + 12px) 22px calc(var(--safe-b) + 28px);
+    padding: calc(var(--safe-t) + 10px) 18px calc(var(--safe-b) + 28px);
     display: flex; flex-direction: column;
   }
-  .top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
-  .top h1 { font-size: 22px; font-weight: 600; margin: 0; }
-  .eyebrow { color: var(--muted); font-size: 15px; font-weight: 500; }
-  .icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); margin-right: -10px; }
-  .icon-btn svg { width: 22px; height: 22px; }
-  .icon-btn:active { background: var(--surface); }
+  .top { display: flex; align-items: center; justify-content: space-between; min-height: 52px; margin-bottom: 8px; }
+  .top h1 { font-size: 24px; font-weight: 600; margin: 0; }
+  .eyebrow { font-size: 22px; font-weight: 600; color: var(--ink); }
+  .icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--ink); margin-right: -8px; }
+  .icon-btn svg { width: 24px; height: 24px; }
+  .icon-btn:active { background: var(--line); }
 
-  /* ---------- Hero number ---------- */
-  .hero { padding: 18px 0 30px; }
-  .amount { font: 700 64px/1 var(--digits); color: var(--accent); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  /* ---------- Cards ---------- */
+  .card { background: var(--surface); border-radius: var(--r-xl); padding: 20px; box-shadow: var(--shadow); margin-bottom: 14px; }
+  .card-title { display: flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 600; margin: 0 0 14px; }
+  .card-title svg { width: 22px; height: 22px; flex: none; }
+  .card-title .right { margin-left: auto; font-size: 15px; font-weight: 500; color: var(--muted); }
+  .t-orange { color: var(--orange); } .t-green { color: var(--green); } .t-blue { color: var(--blue); } .t-red { color: var(--red); }
+
+  /* ---------- Owed ---------- */
+  .amount { font: 700 56px/1.05 var(--digits); color: var(--ink); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 2px 0 16px; }
   .amount.dim { color: var(--muted); }
-  .hero-meta { margin-top: 10px; color: var(--muted); font-size: 16px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
-  .hero-meta b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .badge { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; background: rgba(91,199,154,.15); color: var(--good); }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tile { background: var(--surface-2); border-radius: var(--r-lg); padding: 12px 14px; min-width: 0; }
+  .tile span { display: block; color: var(--muted); font-size: 14px; white-space: nowrap; }
+  .tile b { display: block; font: 600 24px/1.2 var(--digits); font-variant-numeric: tabular-nums; margin-top: 4px; white-space: nowrap; }
+  .sub-line { color: var(--muted); font-size: 14px; margin-top: 12px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; background: rgba(76,185,107,.14); color: var(--good); }
 
   /* ---------- Login ---------- */
   .login-wrap { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
   .brand { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 28px; }
-  .brand img { width: 68px; height: 68px; border-radius: 16px; }
-  .brand h1 { font-size: 24px; font-weight: 600; margin: 0; }
-  .login-title { font-size: 20px; font-weight: 500; color: var(--muted); margin: 0 0 8px; text-align: center; }
-  .who { height: 60px; border-radius: var(--r-md); background: var(--surface); font-size: 18px; font-weight: 600; }
+  .brand img { width: 72px; height: 72px; border-radius: 17px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  .brand h1 { font-size: 26px; font-weight: 600; margin: 0; }
+  .login-title { font-size: 18px; font-weight: 500; color: var(--muted); margin: 0 0 8px; text-align: center; }
+  .who { height: 62px; border-radius: var(--r-lg); background: var(--surface); font-size: 18px; font-weight: 600; box-shadow: var(--shadow); }
   .who:active { background: var(--surface-2); }
   .pin-name { text-align: center; font-size: 16px; color: var(--muted); margin-bottom: 18px; }
   .dots { display: flex; justify-content: center; gap: 16px; margin-bottom: 34px; }
   .dot { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--muted); }
-  .dot.on { background: var(--accent); border-color: var(--accent); }
+  .dot.on { background: var(--orange); border-color: var(--orange); }
   .dots.shake { animation: shake .35s; }
   @keyframes shake { 25%{transform:translateX(-8px)} 50%{transform:translateX(8px)} 75%{transform:translateX(-4px)} }
   .pad { display: grid; grid-template-columns: repeat(3, 74px); gap: 18px; justify-content: center; }
-  .key { width: 74px; height: 74px; border-radius: 50%; background: var(--surface); font: 500 28px/1 var(--digits); }
+  .key { width: 74px; height: 74px; border-radius: 50%; background: var(--surface); font: 500 28px/1 var(--digits); box-shadow: var(--shadow); }
   .key:active { background: var(--surface-2); }
-  .key.text { background: none; font: 500 17px/1 var(--font); color: var(--muted); }
+  .key.text { background: none; box-shadow: none; font: 500 17px/1 var(--font); color: var(--muted); }
 
-  /* ---------- Teen: places ---------- */
-  .seg { display: flex; background: var(--surface); border-radius: 12px; padding: 3px; }
-  .seg button { flex: 1; height: 42px; border-radius: 10px; font-weight: 600; font-size: 15px; color: var(--muted); }
-  .seg button.on { background: var(--surface-2); color: var(--ink); }
+  /* ---------- Places ---------- */
+  .seg { display: flex; background: var(--field); border-radius: 12px; padding: 3px; }
+  .seg button { flex: 1; height: 40px; border-radius: 10px; font-weight: 600; font-size: 15px; color: var(--muted); }
+  .seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
   .from-seg { margin-bottom: 12px; }
-  .from-seg button.on[data-o="school"] { background: var(--accent); color: var(--accent-ink); }
+  .from-seg button.on[data-o="school"] { background: var(--orange); color: #fff; }
   .places { display: flex; flex-direction: column; gap: 8px; }
   .place {
-    min-height: 64px; border-radius: var(--r-md); background: var(--surface); padding: 0 18px;
+    min-height: 62px; border-radius: var(--r-lg); background: var(--surface-2); padding: 0 16px;
     display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left;
-    transition: background .1s ease, transform .08s ease;
+    transition: transform .08s ease, filter .1s ease;
   }
-  .place:active { background: var(--surface-2); transform: scale(.99); }
+  .place:active { transform: scale(.99); filter: brightness(.97); }
   .place:disabled { opacity: .6; }
   .place .nm { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
   .place .cost { color: var(--muted); font-size: 15px; white-space: nowrap; }
-  .place .cost b { color: var(--accent); font: 600 17px/1 var(--digits); }
+  .place .cost b { color: var(--ink); font: 600 18px/1 var(--digits); }
   .place.other { background: transparent; border: 1.5px dashed var(--line); }
-  .place.wide { }
   .places-hint { color: var(--muted); font-size: 15px; margin: 10px 2px 0; }
 
   /* ---------- Lists ---------- */
-  .section-label { font-size: 15px; font-weight: 600; color: var(--muted); margin: 30px 2px 10px; }
-  .list { border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+  .section-label { font-size: 15px; font-weight: 600; color: var(--muted); margin: 26px 4px 10px; }
+  .list { border-radius: var(--r-xl); overflow: hidden; background: var(--surface); box-shadow: var(--shadow); }
+  .card .list { border-radius: 0; background: transparent; box-shadow: none; margin: -4px -4px -8px; }
   .item { display: flex; align-items: center; gap: 12px; padding: 13px 16px; min-height: 58px; border-top: 1px solid var(--line); width: 100%; text-align: left; }
+  .card .item { padding: 12px 4px; }
   .item:first-child { border-top: 0; }
   button.item:active { background: var(--surface-2); }
   .item .main { flex: 1; min-width: 0; }
@@ -112,83 +139,81 @@
   .item .amt { font: 600 17px/1.2 var(--digits); font-variant-numeric: tabular-nums; }
   .tag { font-size: 13px; color: var(--good); font-weight: 600; }
   .tag.warn { color: var(--warn); }
-  .empty { padding: 22px 16px; text-align: center; color: var(--muted); font-size: 15px; }
-  .linkish { color: var(--muted); font-size: 15px; font-weight: 500; padding: 14px; align-self: center; }
-  .fineprint { color: var(--muted); font-size: 13px; line-height: 1.5; text-align: center; padding: 20px 8px 0; opacity: .8; }
+  .empty { padding: 18px 8px; text-align: center; color: var(--muted); font-size: 15px; }
+  .linkish { color: var(--muted); font-size: 15px; font-weight: 500; padding: 12px; align-self: center; }
+  .fineprint { color: var(--muted); font-size: 13px; line-height: 1.5; text-align: center; padding: 20px 8px 0; }
 
   /* ---------- Parent ---------- */
   .tabs {
     position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
-    background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); z-index: 10;
+    background: var(--surface); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); z-index: 10;
   }
   .tabs-inner { display: flex; width: 100%; max-width: 480px; }
-  .tab { flex: 1; height: 58px; font-size: 12px; font-weight: 500; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
-  .tab svg { width: 22px; height: 22px; }
-  .tab.on { color: var(--accent); }
-  .parent-body { padding-bottom: 96px; }
+  .tab { flex: 1; height: 62px; font-size: 13px; font-weight: 500; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .tab svg { width: 26px; height: 26px; }
+  .tab.on { color: var(--green); }
+  .parent-body { padding-bottom: 100px; }
   .month-nav { display: flex; align-items: center; gap: 2px; margin-left: -10px; }
-  .month-nav .label { font-size: 15px; font-weight: 500; color: var(--muted); min-width: 112px; text-align: center; }
-  .month-nav svg { width: 20px; height: 20px; }
-  .card { background: var(--surface); border-radius: var(--r-md); padding: 16px; }
-  .gas-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface); width: 100%; text-align: left; }
+  .month-nav .label { font-size: 20px; font-weight: 600; min-width: 150px; text-align: center; }
+  .month-nav svg { width: 22px; height: 22px; }
+  .gas-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface-2); width: 100%; text-align: left; margin-top: 14px; }
   .gas-row .meta { font-size: 13px; color: var(--muted); }
-  .gas-row .edit { color: var(--accent); font-weight: 600; font-size: 15px; }
-  .primary { width: 100%; height: 54px; border-radius: var(--r-md); background: var(--accent); color: var(--accent-ink); font-size: 17px; font-weight: 700; margin-top: 10px; }
+  .gas-row .edit { color: var(--orange); font-weight: 600; font-size: 15px; }
+  .primary { width: 100%; height: 54px; border-radius: var(--r-lg); background: var(--orange); color: #fff; font-size: 17px; font-weight: 700; margin-top: 12px; }
   .primary:active { opacity: .88; }
   .primary:disabled { opacity: .4; }
-  .primary.done { background: rgba(91,199,154,.15); color: var(--good); }
-  .soft { flex: 1; height: 52px; border-radius: var(--r-md); background: var(--surface); font-size: 16px; font-weight: 600; }
+  .primary.done { background: rgba(76,185,107,.14); color: var(--good); }
+  .soft { flex: 1; height: 52px; border-radius: var(--r-lg); background: var(--surface); font-size: 16px; font-weight: 600; box-shadow: var(--shadow); }
   .soft:active { background: var(--surface-2); }
   .soft:disabled { opacity: .5; }
   .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
   .field label { font-size: 14px; font-weight: 500; color: var(--muted); }
   .field .hint { font-size: 13px; color: var(--muted); }
-  .input { height: 50px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); font-size: 17px; width: 100%; }
-  .input::placeholder { color: #5E756C; }
+  .input { height: 50px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid transparent; background: var(--field); font-size: 17px; width: 100%; }
+  .input:focus { border-color: var(--orange); outline: none; }
+  .input::placeholder { color: var(--muted); opacity: .7; }
   select.input { appearance: none; }
   .inline { display: flex; gap: 8px; }
   .field .input { flex: none; }
   .inline > .input, .field .inline > .input { flex: 1 1 0; min-width: 0; width: auto; }
-  .sheet { overflow-x: hidden; }
-  .inline .soft { flex: 0 0 auto; padding: 0 18px; height: 50px; border-radius: var(--r-sm); background: var(--surface-2); }
+  .inline .soft { flex: 0 0 auto; padding: 0 18px; height: 50px; border-radius: var(--r-sm); background: var(--field); box-shadow: none; }
   .money { position: relative; }
   .money::before { content: "$"; position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); }
   .money .input { padding-left: 26px; }
-  .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--r-md); padding: 12px 14px; font-size: 15px; margin-bottom: 12px; }
+  .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--r-lg); padding: 12px 14px; font-size: 15px; margin-bottom: 12px; }
   .quick-miles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  .quick-miles button { height: 42px; min-width: 58px; padding: 0 14px; border-radius: 99px; background: var(--surface-2); font: 600 17px/1 var(--digits); }
-  .quick-miles button.on { background: var(--accent); color: var(--accent-ink); }
+  .quick-miles button { height: 42px; min-width: 58px; padding: 0 14px; border-radius: 99px; background: var(--field); font: 600 17px/1 var(--digits); }
+  .quick-miles button.on { background: var(--orange); color: #fff; }
   .big-input { font: 600 32px/1 var(--digits); height: 62px; text-align: center; }
-  .check-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface-2); width: 100%; text-align: left; font-weight: 600; margin-bottom: 12px; }
+  .check-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface-2); width: 100%; text-align: left; font-weight: 600; margin-bottom: 12px; }
   .check-row .box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--muted); display: grid; place-items: center; flex: none; }
-  .check-row.on .box { background: var(--accent); border-color: var(--accent); }
-  .check-row.on .box::after { content: ""; width: 6px; height: 11px; border: solid var(--accent-ink); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) translate(-1px,-1px); }
+  .check-row.on .box { background: var(--orange); border-color: var(--orange); }
+  .check-row.on .box::after { content: ""; width: 6px; height: 11px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) translate(-1px,-1px); }
   .check-row small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
   .est { text-align: center; color: var(--muted); font-size: 16px; margin: 4px 0 14px; min-height: 22px; }
 
   /* ---------- Sheet ---------- */
-  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
-  .sheet { width: 100%; max-width: 480px; background: var(--surface); border-radius: 22px 22px 0 0; padding: 10px 20px calc(var(--safe-b) + 18px); max-height: 92vh; overflow-y: auto; animation: up .22s ease-out; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { width: 100%; max-width: 480px; background: var(--surface); border-radius: 26px 26px 0 0; padding: 10px 20px calc(var(--safe-b) + 18px); max-height: 92vh; overflow-y: auto; overflow-x: hidden; animation: up .22s ease-out; }
   .sheet::before { content: ""; display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px; }
-  .sheet .soft, .sheet .input { background: var(--surface-2); }
-  .sheet .seg { background: var(--bg); }
+  .sheet .soft { background: var(--field); box-shadow: none; }
   @keyframes up { from { transform: translateY(40px); opacity: .4; } }
   .sheet h2 { font-size: 22px; font-weight: 600; margin: 2px 0 16px; }
   .sheet-actions { display: flex; gap: 10px; margin-top: 6px; }
   .sheet-actions .primary { margin-top: 0; }
-  .danger-btn { height: 54px; padding: 0 18px; border-radius: var(--r-md); color: var(--danger); font-weight: 600; background: var(--surface-2); }
+  .danger-btn { height: 54px; padding: 0 18px; border-radius: var(--r-lg); color: var(--danger); font-weight: 600; background: var(--field); }
 
   /* ---------- Toast ---------- */
   .toast {
-    position: fixed; left: 50%; bottom: calc(var(--safe-b) + 84px); transform: translateX(-50%);
-    background: #F1F6F3; color: #0C1714; border-radius: var(--r-md); padding: 12px 12px 12px 18px;
+    position: fixed; left: 50%; bottom: calc(var(--safe-b) + 88px); transform: translateX(-50%);
+    background: #1D1D20; color: #fff; border-radius: var(--r-lg); padding: 12px 12px 12px 18px;
     display: flex; align-items: center; gap: 14px; z-index: 40; max-width: calc(100% - 32px);
-    font-size: 15px; font-weight: 500; box-shadow: 0 12px 30px rgba(0,0,0,.4); animation: up .2s ease-out;
+    font-size: 15px; font-weight: 500; box-shadow: 0 12px 30px rgba(0,0,0,.25); animation: up .2s ease-out;
   }
-  .toast button { color: #8A5A00; font-weight: 700; padding: 6px 10px; }
+  @media (prefers-color-scheme: dark) { .toast { background: #F2F2F5; color: #1D1D20; } }
+  .toast button { color: var(--orange); font-weight: 700; padding: 6px 10px; }
   .loading { flex: 1; display: grid; place-items: center; }
-  .loading img { width: 64px; height: 64px; border-radius: 15px; opacity: .9; }
+  .loading img { width: 64px; height: 64px; border-radius: 15px; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -196,6 +221,8 @@
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-pump" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16"/><path d="M3 21h13"/><path d="M7 7h5v4H7z"/><path d="M15 9h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V8l-3-3"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.6-.6-3-1.6M12 6.5v11"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
@@ -230,21 +257,29 @@
     <span class="eyebrow" id="tMonthName">This month</span>
     <button class="icon-btn" id="tMenu" aria-label="Menu"><svg><use href="#i-more"/></svg></button>
   </div>
-  <div class="hero">
+  <div class="card">
+    <div class="card-title t-orange"><svg><use href="#i-coin"/></svg>Gas owed<span class="right" id="tSub"></span></div>
     <div class="amount" id="tOwed">$0.00</div>
-    <div class="hero-meta">
-      <span><b id="tTrips">0</b> trips</span><span><b id="tMiles">0</b> mi</span><span><b id="tPrice">—</b> /gal</span><span id="tSub"></span>
+    <div class="tiles">
+      <div class="tile"><span>Trips</span><b id="tTrips">0</b></div>
+      <div class="tile"><span>Miles</span><b id="tMiles">0</b></div>
+      <div class="tile"><span>Per gallon</span><b id="tPrice">—</b></div>
     </div>
   </div>
-  <div class="seg from-seg hidden" id="tFrom" role="group" aria-label="Leaving from">
-    <button data-o="home" class="on">From home</button><button data-o="school">From school</button>
+  <div class="card">
+    <div class="card-title t-green"><svg><use href="#i-pin"/></svg>Where to?</div>
+    <div class="seg from-seg hidden" id="tFrom" role="group" aria-label="Leaving from">
+      <button data-o="home" class="on">From home</button><button data-o="school">From school</button>
+    </div>
+    <div class="places" id="tPlaces"></div>
+    <div class="notice hidden" id="tOutbox" style="margin:12px 0 0"></div>
+    <div class="places-hint hidden" id="tPlacesHint">Ask Mom or Dad to add the places you go a lot.</div>
   </div>
-  <div class="places" id="tPlaces"></div>
-  <div class="notice hidden" id="tOutbox" style="margin:12px 0 0"></div>
-  <div class="places-hint hidden" id="tPlacesHint">Ask Mom or Dad to add the places you go a lot.</div>
   <input class="hidden" id="tNote"><button class="hidden" id="tNoteBtn"></button>
-  <h2 class="section-label">This month</h2>
-  <div class="list" id="tRecent"></div>
+  <div class="card">
+    <div class="card-title t-blue"><svg><use href="#i-road"/></svg>Trips this month</div>
+    <div class="list" id="tRecent"></div>
+  </div>
   <button class="linkish" id="tHistBtn">Past months</button>
   <div class="list hidden" id="tHist"></div>
 </section>
@@ -262,21 +297,26 @@
         <button class="icon-btn" id="pRefresh" aria-label="Refresh"><svg><use href="#i-refresh"/></svg></button>
       </div>
       <div id="pSetupNote" class="notice hidden">Add your home address and MPG in Settings so trips get measured and priced.</div>
-      <div class="hero">
+      <div class="card">
+        <div class="card-title t-orange"><svg><use href="#i-coin"/></svg>Jaden owes<span class="right" id="pPaidBadge"></span></div>
         <div class="amount" id="pOwed">$0.00</div>
-        <div class="hero-meta">
-          <span><b id="pPersonal">0</b> trips</span><span><b id="pMiles">0</b> mi</span><span><b id="pGallons">0</b> gal</span><span id="pPaidBadge"></span>
+        <div class="tiles">
+          <div class="tile"><span>Trips</span><b id="pPersonal">0</b></div>
+          <div class="tile"><span>Miles</span><b id="pMiles">0</b></div>
+          <div class="tile"><span>Gallons</span><b id="pGallons">0</b></div>
         </div>
-        <div class="hero-meta" style="margin-top:4px;font-size:14px"><span id="pOwedSub"></span></div>
+        <div class="sub-line" id="pOwedSub"></div>
+        <button class="gas-row" id="pGas">
+          <div><div id="pGasPrice" style="font-weight:600"></div><div class="meta" id="pGasMeta"></div></div>
+          <span class="edit">Edit</span>
+        </button>
+        <button class="primary" id="pPaid">Mark paid</button>
       </div>
-      <button class="gas-row" id="pGas">
-        <div><div id="pGasPrice" style="font-weight:600"></div><div class="meta" id="pGasMeta"></div></div>
-        <span class="edit">Edit</span>
-      </button>
-      <button class="primary" id="pPaid">Mark paid</button>
-      <h2 class="section-label">Trips</h2>
-      <div class="list" id="pTrips"></div>
-      <button class="soft" id="pAdd" style="width:100%;margin-top:10px">Add a trip</button>
+      <div class="card">
+        <div class="card-title t-blue"><svg><use href="#i-road"/></svg>Trips</div>
+        <div class="list" id="pTrips"></div>
+      </div>
+      <button class="soft" id="pAdd" style="width:100%">Add a trip</button>
     </div>
 
     <div id="pHistory" class="hidden">
@@ -744,7 +784,6 @@ function renderTeen() {
   $('tTrips').textContent = personal.length;
   $('tMiles').textContent = Math.round(miles);
   $('tPrice').textContent = price != null ? `$${price.toFixed(2)}` : '—';
-  $('tTrips').parentElement.lastChild.textContent = personal.length === 1 ? ' trip' : ' trips';
   $('tSub').innerHTML = state.monthRow?.paid ? `<span class="badge">Paid</span>` : '';
   $('tRecent').innerHTML = state.trips.length ? state.trips.map((t) => {
     const c = costFor(t.miles, price, mpg);
