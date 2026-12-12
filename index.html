@@ -83,6 +83,9 @@
   .tile span { display: block; color: var(--muted); font-size: 14px; white-space: nowrap; }
   .tile b { display: block; font: 600 24px/1.2 var(--digits); font-variant-numeric: tabular-nums; margin-top: 4px; white-space: nowrap; }
   .sub-line { color: var(--muted); font-size: 14px; margin-top: 12px; }
+  .pace { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--surface-2); font-size: 15px; color: var(--muted); line-height: 1.4; }
+  .pace b { color: var(--ink); font-weight: 600; }
+  .pace strong { color: var(--orange); font: 700 17px/1 var(--digits); }
   .badge { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; background: rgba(76,185,107,.14); color: var(--good); }
 
   /* ---------- Login ---------- */
@@ -265,6 +268,7 @@
       <div class="tile"><span>Miles</span><b id="tMiles">0</b></div>
       <div class="tile"><span>Per gallon</span><b id="tPrice">—</b></div>
     </div>
+    <div class="pace hidden" id="tPace"></div>
   </div>
   <div class="card">
     <div class="card-title t-green"><svg><use href="#i-pin"/></svg>Where to?</div>
@@ -305,6 +309,7 @@
           <div class="tile"><span>Miles</span><b id="pMiles">0</b></div>
           <div class="tile"><span>Gallons</span><b id="pGallons">0</b></div>
         </div>
+        <div class="pace hidden" id="pPace"></div>
         <div class="sub-line" id="pOwedSub"></div>
         <button class="gas-row" id="pGas">
           <div><div id="pGasPrice" style="font-weight:600"></div><div class="meta" id="pGasMeta"></div></div>
@@ -412,6 +417,22 @@ function toLocalInput(iso) {
   return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 function tripTitle(t) { return t.destination_label || (t.kind === 'errand' ? 'Family errand' : 'Personal trip'); }
+
+/* Projection: what this month will cost if he keeps driving at the same pace */
+function paceText(owedSoFar, monthKeyStr, paid, who) {
+  if (paid || monthKeyStr !== monthKey() || owedSoFar == null) return '';
+  const now = new Date();
+  const day = now.getDate();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const endLabel = new Date(now.getFullYear(), now.getMonth(), daysInMonth).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (!(owedSoFar > 0)) return `No trips yet this month. Every $1 of gas is about ${Math.round(Number(state.settings.mpg || 25))} miles of driving.`;
+  const projected = Math.round((owedSoFar / day) * daysInMonth * 100) / 100;
+  const perWeek = Math.round((projected / daysInMonth) * 7 * 100) / 100;
+  const early = day < 7 ? ' It’s early in the month, so this will change.' : '';
+  return who === 'teen'
+    ? `At this rate you’ll owe about <strong>${money(projected)}</strong> by ${endLabel}. That’s about <b>${money(perWeek)} a week</b> to set aside.${early}`
+    : `At this pace Jaden will owe about <strong>${money(projected)}</strong> by ${endLabel} (about <b>${money(perWeek)} a week</b>).${early}`;
+}
 
 /* Cost = miles ÷ mpg × price */
 function mpgFor(row) { return row?.paid && row.mpg ? Number(row.mpg) : Number(state.settings.mpg || 25); }
@@ -784,6 +805,8 @@ function renderTeen() {
   $('tTrips').textContent = personal.length;
   $('tMiles').textContent = Math.round(miles);
   $('tPrice').textContent = price != null ? `$${price.toFixed(2)}` : '—';
+  const tp = paceText(owed, monthKey(), !!state.monthRow?.paid, 'teen');
+  $('tPace').innerHTML = tp; $('tPace').classList.toggle('hidden', !tp);
   $('tSub').innerHTML = state.monthRow?.paid ? `<span class="badge">Paid</span>` : '';
   $('tRecent').innerHTML = state.trips.length ? state.trips.map((t) => {
     const c = costFor(t.miles, price, mpg);
@@ -1113,6 +1136,8 @@ function renderParentMonth() {
   $('pPersonal').textContent = personal.length;
   $('pMiles').textContent = Math.round(miles);
   $('pGallons').textContent = mpg ? (miles / mpg).toFixed(1) : '—';
+  const pp = paceText(owed, state.viewMonth, !!row?.paid, 'parent');
+  $('pPace').innerHTML = pp; $('pPace').classList.toggle('hidden', !pp);
   const p = state.pPrice;
   $('pGasPrice').textContent = p?.price != null ? `Gas price $${Number(p.price).toFixed(2)} a gallon` : 'Gas price';
   $('pGasMeta').textContent = state.pPrice ? priceMeta(p) : 'Looking up…';
