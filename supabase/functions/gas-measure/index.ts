@@ -3,6 +3,7 @@
 // Routing: OSRM public server; falls back to straight-line × 1.25.
 //
 // POST { "geocode": "address" }   → { lat, lng, display }
+// POST { "route_to": "address" } → { round_trip_miles, from_school_miles, display, lat, lng }
 // POST { "measure_all": true }    → fills home/school coordinates and every saved place's
 //                                   round_trip_miles (home→place→home) and
 //                                   from_school_miles (school→place→home). Returns a summary.
@@ -97,6 +98,20 @@ Deno.serve(async (req) => {
     if (!(await isMember(req))) return json({ error: "Not allowed" }, 403);
     const g = await geocode(String(body.geocode));
     return g ? json(g) : json({ error: "Address not found. Try adding the city and state." }, 404);
+  }
+
+  // Measure a one-off address: home→place→home and school→place→home (family login only)
+  if (body.route_to) {
+    if (!(await isMember(req))) return json({ error: "Not allowed" }, 403);
+    const { data: s } = await admin.from("gas_settings").select("*").eq("id", 1).single();
+    if (s?.home_lat == null) return json({ error: "Home isn't set up yet" }, 400);
+    const g = await geocode(String(body.route_to));
+    if (!g) return json({ error: "Couldn't find that address. Try adding the city, or enter miles instead." }, 404);
+    const home = { lat: s.home_lat, lng: s.home_lng };
+    const back = await drive(g, home);
+    const out: Record<string, unknown> = { lat: g.lat, lng: g.lng, display: g.display, round_trip_miles: r1(back.miles * 2), from_school_miles: null };
+    if (s.school_lat != null) out.from_school_miles = r1((await drive({ lat: s.school_lat, lng: s.school_lng }, g)).miles + back.miles);
+    return json(out);
   }
 
   if (body.measure_all) {

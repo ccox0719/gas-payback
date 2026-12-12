@@ -2,7 +2,7 @@
 // App files: network first (so updates show right away), cached copy when offline.
 // Fonts + Supabase library from CDNs: cached after first load.
 // Supabase API calls are never cached here (the app keeps its own copy of data).
-const CACHE = 'gas-payback-v3';
+const CACHE = 'gas-payback-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 const CDN = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
