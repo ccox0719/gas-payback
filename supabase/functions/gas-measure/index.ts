@@ -6,7 +6,7 @@
 // POST { "route_to": "address" } → { round_trip_miles, from_school_miles, display, lat, lng, options }
 // POST { "measure_all": true }    → fills home/school coordinates and every saved place's
 //                                   round_trip_miles (home→place→home) and
-//                                   from_school_miles (school→place→home). Returns a summary.
+//                                   from_school_miles (extra miles beyond school→home). Returns a summary.
 //   add "force": true to re-measure places that already have miles.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -90,12 +90,16 @@ async function drive(a: Pt, b: Pt): Promise<{ miles: number; via: string }> {
   return { miles: haversine(a, b) * 1.25, via: "estimate" };
 }
 
-// home→place→home and school→place→home, each leg measured in the direction it's driven
+// From home: home→place→home, each leg measured in the direction it's driven.
+// From school: only the detour. The family covers school→home, so it's subtracted:
+//   school→place + place→home − school→home
 async function tripMiles(home: Pt, school: Pt | null, p: Pt) {
-  const [out, back, fromSchool] = await Promise.all([drive(home, p), drive(p, home), school ? drive(school, p) : null]);
+  const [out, back, fromSchool, schoolHome] = await Promise.all([
+    drive(home, p), drive(p, home), school ? drive(school, p) : null, school ? drive(school, home) : null,
+  ]);
   return {
     round_trip_miles: r1(out.miles + back.miles),
-    from_school_miles: fromSchool ? r1(fromSchool.miles + back.miles) : null,
+    from_school_miles: fromSchool && schoolHome ? r1(Math.max(0, fromSchool.miles + back.miles - schoolHome.miles)) : null,
     via: back.via,
   };
 }
@@ -121,7 +125,7 @@ Deno.serve(async (req) => {
     return g ? json(g) : json({ error: "Address not found. Try adding the city and state." }, 404);
   }
 
-  // Measure a one-off address: home→place→home and school→place→home (family login only)
+  // Measure a one-off address: round trip from home, and extra miles from school (family login only)
   if (body.route_to) {
     if (!(await isMember(req))) return json({ error: "Not allowed" }, 403);
     const { data: s } = await admin.from("gas_settings").select("*").eq("id", 1).single();

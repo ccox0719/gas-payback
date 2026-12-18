@@ -765,7 +765,7 @@ async function refreshTeen() {
 function tripMeta(t) {
   const bits = [dayLabel(t.trip_at)];
   if (t._pending) bits.push('waiting for signal');
-  if (t.origin === 'school') bits.push('from school');
+  if (t.origin === 'school') bits.push('extra from school');
   if (t.note) bits.push(t.note);
   return esc(bits.join(' · '));
 }
@@ -843,14 +843,14 @@ function openElsewhereSheet() {
       <input class="input" id="eWhere" maxlength="40" placeholder="e.g. Jordan Creek mall" autocomplete="off"></div>
     <div class="seg" id="eMode" style="margin-bottom:14px"><button data-m="miles" class="on">Enter miles</button><button data-m="address">Enter address</button></div>
     <div id="eMilesWrap">
-      <div class="field"><label for="eMiles">${fromSchool ? 'Miles from school, there, then home' : 'Miles there and back home'}</label>
+      <div class="field"><label for="eMiles">${fromSchool ? 'Extra miles beyond the drive home from school' : 'Miles there and back home'}</label>
         <input class="input big-input" id="eMiles" type="number" inputmode="decimal" step="0.5" min="0" max="300" placeholder="0">
         <div class="quick-miles" id="eQuick">${presets.map((m) => `<button data-m="${m}">${m}</button>`).join('')}</div></div>
     </div>
     <div id="eAddrModeWrap" class="hidden">
       <div class="field"><label for="eAddress">Address</label>
         <div class="inline"><input class="input" id="eAddress" placeholder="Street, city" autocomplete="off" enterkeyhint="search"><button class="soft" id="eFind" type="button">Find</button></div>
-        <div class="hint" id="eFound">${fromSchool ? 'Measured from school, there, then home' : 'Measured from home, there and back'}</div></div>
+        <div class="hint" id="eFound">${fromSchool ? 'Only the extra miles beyond the drive home count' : 'Measured from home, there and back'}</div></div>
       <div id="eSpots"></div>
     </div>
     <div class="est" id="eEst"></div>
@@ -873,7 +873,7 @@ function openElsewhereSheet() {
     const update = () => {
       const m = tripMiles();
       const c = m > 0 ? costFor(m, state.price?.price, mpgFor(state.monthRow)) : null;
-      q('#eEst').textContent = m > 0 ? `${round1(m)} miles${c != null ? ` · about ${money(c)}` : ''}` : '';
+      q('#eEst').textContent = m > 0 ? `${round1(m)} miles${c != null ? ` · about ${money(c)}` : ''}` : (mode === 'address' && found ? 'Right on the way home, so nothing to pay back' : '');
       // Address mode can log before "Find" is tapped: we look it up on Log
       q('#eSave').disabled = mode === 'address' ? !q('#eAddress').value.trim() : !(m > 0);
       q('#eQuick').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.m) === m));
@@ -912,7 +912,7 @@ function openElsewhereSheet() {
       } finally { q('#eFind').disabled = false; q('#eFind').textContent = 'Find'; }
     };
     q('#eMode').querySelectorAll('button').forEach((b) => b.onclick = () => { mode = b.dataset.m; drawMode(); if (mode === 'address') setTimeout(() => q('#eAddress').focus(), 50); });
-    q('#eAddress').oninput = () => { found = null; q('#eSpots').innerHTML = ''; q('#eFound').textContent = fromSchool ? 'Measured from school, there, then home' : 'Measured from home, there and back'; update(); };
+    q('#eAddress').oninput = () => { found = null; q('#eSpots').innerHTML = ''; q('#eFound').textContent = fromSchool ? 'Only the extra miles beyond the drive home count' : 'Measured from home, there and back'; update(); };
     q('#eAddress').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } };
     q('#eFind').onclick = find;
     q('#eKeep').onclick = () => {
@@ -1225,7 +1225,7 @@ function openTripSheet(trip) {
     <div class="field"><label>Label</label><input class="input" id="fLabel" maxlength="40" value="${esc(t.destination_label || '')}" placeholder="e.g. Friend's house"></div>
     <div class="field"><label>Look up miles by address (optional)</label>
       <div class="inline"><input class="input" id="fAddr" placeholder="Address"><button class="soft" id="fCalc">Calc</button></div><div id="fSpots" style="margin-top:10px"></div></div>
-    <div class="field"><label>Trip miles</label><input class="input" id="fMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${t.miles !== '' && t.miles != null ? Number(t.miles).toFixed(1) : ''}" placeholder="${Number(state.settings.default_miles).toFixed(1)}">
+    <div class="field"><label>Miles to charge</label><input class="input" id="fMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${t.miles !== '' && t.miles != null ? Number(t.miles).toFixed(1) : ''}" placeholder="${Number(state.settings.default_miles).toFixed(1)}">
       ${trip?.source ? `<div class="hint">${esc({ saved: 'Miles from the saved place', gps: 'Miles from an older GPS log', default: 'Default miles. Replace with the real number.', manual: 'Miles entered by a parent' }[trip.source] || '')}</div>` : ''}</div>
     <div class="field"><label>When</label><input class="input" id="fWhen" type="datetime-local" value="${toLocalInput(t.trip_at)}"></div>
     <div class="field"><label>Note</label><input class="input" id="fNote" maxlength="200" value="${esc(t.note || '')}"></div>
@@ -1304,7 +1304,7 @@ function renderSettings() {
   list.innerHTML = state.dests.length ? state.dests.map((d) => `
     <button class="item" data-id="${d.id}">
       <div class="main"><div class="title">${esc(d.name)}</div><div class="meta">${esc(d.address || 'No address')}</div></div>
-      <div class="right"><div class="amt">${mi(d.round_trip_miles)}</div>${d.from_school_miles != null ? `<div class="meta">${mi(d.from_school_miles)} from school</div>` : ''}</div>
+      <div class="right"><div class="amt">${mi(d.round_trip_miles)}</div>${d.from_school_miles != null ? `<div class="meta">${mi(d.from_school_miles)} extra from school</div>` : ''}</div>
     </button>`).join('') : `<div class="empty">No saved places yet.</div>`;
   list.querySelectorAll('.item').forEach((b) => b.onclick = () => openDestSheet(state.dests.find((d) => d.id === b.dataset.id)));
 }
@@ -1365,7 +1365,7 @@ function openDestSheet(dest) {
       <div class="hint" id="dHint">${geo ? 'Found on the map' : 'Miles get measured when you save'}</div></div>
     <div class="inline">
       <div class="field" style="flex:1"><label>From home and back</label><input class="input" id="dMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${d.round_trip_miles !== '' ? Number(d.round_trip_miles).toFixed(1) : ''}"></div>
-      <div class="field" style="flex:1${school() ? '' : ';display:none'}"><label>From school, then home</label><input class="input" id="dSchoolMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${d.from_school_miles != null ? Number(d.from_school_miles).toFixed(1) : ''}"></div>
+      <div class="field" style="flex:1${school() ? '' : ';display:none'}"><label>Extra miles from school</label><input class="input" id="dSchoolMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${d.from_school_miles != null ? Number(d.from_school_miles).toFixed(1) : ''}"></div>
     </div>
     <div class="sheet-actions">
       ${isNew ? '' : '<button class="danger-btn" id="dDel">Remove</button>'}
