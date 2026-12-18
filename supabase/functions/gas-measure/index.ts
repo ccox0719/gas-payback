@@ -3,7 +3,7 @@
 // Routing: OSRM public server; falls back to straight-line × 1.25.
 //
 // POST { "geocode": "address" }   → { lat, lng, display }
-// POST { "route_to": "address" } → { round_trip_miles, from_school_miles, display, lat, lng }
+// POST { "route_to": "address" } → { round_trip_miles, from_school_miles, display, lat, lng, options }
 // POST { "measure_all": true }    → fills home/school coordinates and every saved place's
 //                                   round_trip_miles (home→place→home) and
 //                                   from_school_miles (school→place→home). Returns a summary.
@@ -26,14 +26,22 @@ const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE
   auth: { persistSession: false },
 });
 
-async function census(address: string): Promise<(Pt & { display: string }) | null> {
+type Place = Pt & { display: string };
+
+// Every distinct spot that matches. Some addresses exist twice in one town
+// (2535 Adventureland Dr NE and NW in Altoona), so never just take the first.
+async function census(address: string): Promise<Place[]> {
   const u = `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=json&address=${encodeURIComponent(address)}`;
   try {
     const r = await fetch(u);
-    if (!r.ok) return null;
-    const m = (await r.json())?.result?.addressMatches?.[0];
-    return m ? { lat: Number(m.coordinates.y), lng: Number(m.coordinates.x), display: m.matchedAddress } : null;
-  } catch { return null; }
+    if (!r.ok) return [];
+    const out: Place[] = [];
+    for (const m of (await r.json())?.result?.addressMatches || []) {
+      const p = { lat: Number(m.coordinates.y), lng: Number(m.coordinates.x), display: m.matchedAddress };
+      if (!out.some((o) => haversine(o, p) < 0.1)) out.push(p);
+    }
+    return out.slice(0, 4);
+  } catch { return []; }
 }
 
 async function nominatim(address: string): Promise<(Pt & { display: string }) | null> {
@@ -46,18 +54,20 @@ async function nominatim(address: string): Promise<(Pt & { display: string }) | 
   } catch { return null; }
 }
 
-async function geocode(address: string) {
+const AMBIGUOUS = "More than one spot matches that address. Add NE, NW, SE or SW to it.";
+
+async function geocode(address: string): Promise<(Place & { via: string; options: Place[] }) | null> {
   const c = await census(address);
-  if (c) return { ...c, via: "census" };
+  if (c.length) return { ...c[0], via: "census", options: c };
   await sleep(1100);
   const n = await nominatim(address);
-  if (n) return { ...n, via: "osm" };
+  if (n) return { ...n, via: "osm", options: [n] };
   // Last try: drop the house number (rural numbers are often missing from maps)
   const noNum = address.replace(/^\s*\d+[A-Za-z]?\s+/, "");
   if (noNum !== address) {
     await sleep(1100);
     const n2 = await nominatim(noNum);
-    if (n2) return { ...n2, via: "osm-street" };
+    if (n2) return { ...n2, via: "osm-street", options: [n2] };
   }
   return null;
 }
@@ -80,6 +90,16 @@ async function drive(a: Pt, b: Pt): Promise<{ miles: number; via: string }> {
   return { miles: haversine(a, b) * 1.25, via: "estimate" };
 }
 
+// home→place→home and school→place→home, each leg measured in the direction it's driven
+async function tripMiles(home: Pt, school: Pt | null, p: Pt) {
+  const [out, back, fromSchool] = await Promise.all([drive(home, p), drive(p, home), school ? drive(school, p) : null]);
+  return {
+    round_trip_miles: r1(out.miles + back.miles),
+    from_school_miles: fromSchool ? r1(fromSchool.miles + back.miles) : null,
+    via: back.via,
+  };
+}
+
 async function isMember(req: Request): Promise<boolean> {
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (!token) return false;
@@ -97,6 +117,7 @@ Deno.serve(async (req) => {
   if (body.geocode) {
     if (!(await isMember(req))) return json({ error: "Not allowed" }, 403);
     const g = await geocode(String(body.geocode));
+    if (g && g.options.length > 1) return json({ error: AMBIGUOUS }, 409);
     return g ? json(g) : json({ error: "Address not found. Try adding the city and state." }, 404);
   }
 
@@ -108,10 +129,13 @@ Deno.serve(async (req) => {
     const g = await geocode(String(body.route_to));
     if (!g) return json({ error: "Couldn't find that address. Try adding the city, or enter miles instead." }, 404);
     const home = { lat: s.home_lat, lng: s.home_lng };
-    const back = await drive(g, home);
-    const out: Record<string, unknown> = { lat: g.lat, lng: g.lng, display: g.display, round_trip_miles: r1(back.miles * 2), from_school_miles: null };
-    if (s.school_lat != null) out.from_school_miles = r1((await drive({ lat: s.school_lat, lng: s.school_lng }, g)).miles + back.miles);
-    return json(out);
+    const school = s.school_lat != null ? { lat: s.school_lat, lng: s.school_lng } : null;
+    const options = await Promise.all(g.options.map(async (o) => {
+      const { round_trip_miles, from_school_miles } = await tripMiles(home, school, o);
+      return { lat: o.lat, lng: o.lng, display: o.display, round_trip_miles, from_school_miles };
+    }));
+    // More than one option means the app must ask which spot it was
+    return json({ ...options[0], options });
   }
 
   if (body.measure_all) {
@@ -124,12 +148,14 @@ Deno.serve(async (req) => {
     if (!home || body.force) {
       const g = await geocode(s.home_address);
       if (!g) return json({ error: "Couldn't find the home address on the map" }, 404);
+      if (g.options.length > 1) return json({ error: `Home: ${AMBIGUOUS}` }, 409);
       home = g; await admin.from("gas_settings").update({ home_lat: g.lat, home_lng: g.lng }).eq("id", 1);
       log.push(`home: ${g.display} (${g.via})`);
     }
     if (s.school_address && (!school || body.force)) {
       const g = await geocode(s.school_address);
-      if (g) { school = g; await admin.from("gas_settings").update({ school_lat: g.lat, school_lng: g.lng }).eq("id", 1); log.push(`school: ${g.display} (${g.via})`); }
+      if (g && g.options.length > 1) log.push(`school: ${AMBIGUOUS}`);
+      else if (g) { school = g; await admin.from("gas_settings").update({ school_lat: g.lat, school_lng: g.lng }).eq("id", 1); log.push(`school: ${g.display} (${g.via})`); }
       else log.push("school: not found");
     }
 
@@ -142,14 +168,15 @@ Deno.serve(async (req) => {
       let found = "";
       if (!pt && p.address) {
         const g = await geocode(p.address);
+        if (g && g.options.length > 1) { results.push({ name: p.name, error: AMBIGUOUS }); continue; }
         if (g) { pt = g; found = `${g.display} (${g.via})`; }
       }
       if (!pt) { results.push({ name: p.name, error: "address not found" }); continue; }
-      const back = await drive(pt, home!);
-      const patch: Record<string, unknown> = { lat: pt.lat, lng: pt.lng, round_trip_miles: r1(back.miles * 2) };
-      if (school) { const fromSchool = await drive(school, pt); patch.from_school_miles = r1(fromSchool.miles + back.miles); }
+      const m = await tripMiles(home!, school, pt);
+      const patch: Record<string, unknown> = { lat: pt.lat, lng: pt.lng, round_trip_miles: m.round_trip_miles };
+      if (school) patch.from_school_miles = m.from_school_miles;
       await admin.from("gas_destinations").update(patch).eq("id", p.id);
-      results.push({ name: p.name, found, route: back.via, ...patch });
+      results.push({ name: p.name, found, route: m.via, ...patch });
     }
     return json({ ok: true, log, places: results });
   }

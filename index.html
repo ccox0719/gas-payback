@@ -454,22 +454,21 @@ function toast(msg, actionLabel, onAction, ms = 5000) {
 function fail(err) { console.error(err); toast(err?.message || 'Something went wrong'); }
 
 /* =====================================================================
-   Geo: geocoding (OpenStreetMap Nominatim), driving miles (OSRM)
+   Geo: addresses and driving miles come from the gas-measure function
    ===================================================================== */
-async function fetchJSON(url, ms = 6000) {
-  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), ms);
-  try { const r = await fetch(url, { signal: ctrl.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.json(); }
-  finally { clearTimeout(t); }
-}
-function haversine(a, b) {
-  const R = 3958.8, rad = (x) => x * Math.PI / 180;
-  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat/2)**2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng/2)**2;
-  return 2 * R * Math.asin(Math.sqrt(h));
+async function measureCall(body, fallback) {
+  const { data, error } = await sb.functions.invoke('gas-measure', { body });
+  if (error) {
+    let msg = fallback || error.message;
+    try { const b = await error.context?.json?.(); if (b?.error) msg = b.error; } catch {}
+    if (isNetErr(error)) throw error;
+    throw new Error(msg);
+  }
+  if (!data || data.error) throw new Error(data?.error || fallback);
+  return data;
 }
 async function geocode(address) {
-  const { data, error } = await sb.functions.invoke('gas-measure', { body: { geocode: address } });
-  if (error || !data || data.error) throw new Error(data?.error || 'Address not found. Try adding the city and state.');
+  const data = await measureCall({ geocode: address }, 'Address not found. Try adding the city and state.');
   return { lat: Number(data.lat), lng: Number(data.lng), display: data.display || address };
 }
 /* Server measures home/school and every saved place (Census geocoder + OSRM routes). */
@@ -479,14 +478,6 @@ async function measureAllOnServer(force = false) {
   await loadShared();
   return data;
 }
-/* One-way driving miles; falls back to straight-line × 1.25 */
-async function drivingMiles(a, b) {
-  try {
-    const r = await fetchJSON(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`, 5000);
-    if (r.code === 'Ok' && r.routes?.length) return r.routes[0].distance / 1609.344;
-  } catch (e) { console.warn('OSRM failed', e); }
-  return haversine(a, b) * 1.25;
-}
 function home() {
   const s = state.settings;
   return s.home_lat != null && s.home_lng != null ? { lat: Number(s.home_lat), lng: Number(s.home_lng) } : null;
@@ -494,19 +485,6 @@ function home() {
 function school() {
   const s = state.settings;
   return s.school_lat != null && s.school_lng != null ? { lat: Number(s.school_lat), lng: Number(s.school_lng) } : null;
-}
-async function roundTripFromHome(pos) {
-  const h = home(); if (!h) throw new Error('Set your home address in Settings first');
-  return round1((await drivingMiles(h, pos)) * 2);
-}
-/* Miles for a place: home → place → home, and school → place → home */
-async function measurePlace(pos) {
-  const h = home(); if (!h) throw new Error('Set your home address in Settings first');
-  const back = await drivingMiles(pos, h);
-  const out = { round_trip_miles: round1(back * 2), from_school_miles: null };
-  const sc = school();
-  if (sc) out.from_school_miles = round1((await drivingMiles(sc, pos)) + back);
-  return out;
 }
 function placeMiles(d, origin) {
   return origin === 'school' && d.from_school_miles != null ? Number(d.from_school_miles) : Number(d.round_trip_miles);
@@ -842,15 +820,14 @@ async function logPlace(destId, tile) {
 }
 
 /* "Somewhere else": where + either miles or an address (measured from home/school), then log */
-async function routeTo(address) {
-  const { data, error } = await sb.functions.invoke('gas-measure', { body: { route_to: address } });
-  if (error) {
-    let msg = error.message;
-    try { const b = await error.context?.json?.(); if (b?.error) msg = b.error; } catch {}
-    throw new Error(msg);
-  }
-  if (data?.error) throw new Error(data.error);
-  return data;
+const routeTo = (address) => measureCall({ route_to: address });
+/* Same address, different spots (NE vs NW): list them so the right one gets picked */
+function showSpots(el, options, origin, onPick) {
+  el.innerHTML = options.map((o, i) => `<button class="check-row" type="button" data-i="${i}"><span class="box"></span><span>${esc(String(o.display).split(',').slice(0, 2).join(','))}<small>${mi(placeMiles(o, origin))}</small></span></button>`).join('');
+  el.querySelectorAll('button').forEach((b) => b.onclick = () => {
+    el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    onPick(options[Number(b.dataset.i)]);
+  });
 }
 
 function openElsewhereSheet() {
@@ -874,6 +851,7 @@ function openElsewhereSheet() {
       <div class="field"><label for="eAddress">Address</label>
         <div class="inline"><input class="input" id="eAddress" placeholder="Street, city" autocomplete="off" enterkeyhint="search"><button class="soft" id="eFind" type="button">Find</button></div>
         <div class="hint" id="eFound">${fromSchool ? 'Measured from school, there, then home' : 'Measured from home, there and back'}</div></div>
+      <div id="eSpots"></div>
     </div>
     <div class="est" id="eEst"></div>
     <button class="check-row" id="eKeep" type="button" aria-pressed="false">
@@ -912,7 +890,17 @@ function openElsewhereSheet() {
       if (!addr) return false;
       q('#eFind').disabled = true; q('#eFind').textContent = '…'; q('#eFound').textContent = 'Finding it on the map…';
       try {
-        found = await routeTo(addr);
+        q('#eSpots').innerHTML = '';
+        const res = await routeTo(addr);
+        if (q('#eAddress').value.trim() !== addr) return false;
+        if (res.options?.length > 1) {
+          found = null; update();
+          q('#eFound').textContent = 'More than one spot matches. Tap the right one:';
+          showSpots(q('#eSpots'), res.options, state.origin, (o) => { found = o; update(); });
+          if (!q('#eWhere').value.trim()) q('#eWhere').value = addr.split(',')[0].slice(0, 40);
+          return false;
+        }
+        found = res;
         const place = String(found.display || addr).split(',').slice(0, 2).join(',');
         q('#eFound').textContent = `Found: ${place}`;
         if (!q('#eWhere').value.trim()) q('#eWhere').value = addr.split(',')[0].slice(0, 40);
@@ -924,7 +912,7 @@ function openElsewhereSheet() {
       } finally { q('#eFind').disabled = false; q('#eFind').textContent = 'Find'; }
     };
     q('#eMode').querySelectorAll('button').forEach((b) => b.onclick = () => { mode = b.dataset.m; drawMode(); if (mode === 'address') setTimeout(() => q('#eAddress').focus(), 50); });
-    q('#eAddress').oninput = () => { found = null; q('#eFound').textContent = fromSchool ? 'Measured from school, there, then home' : 'Measured from home, there and back'; update(); };
+    q('#eAddress').oninput = () => { found = null; q('#eSpots').innerHTML = ''; q('#eFound').textContent = fromSchool ? 'Measured from school, there, then home' : 'Measured from home, there and back'; update(); };
     q('#eAddress').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } };
     q('#eFind').onclick = find;
     q('#eKeep').onclick = () => {
@@ -1236,8 +1224,8 @@ function openTripSheet(trip) {
     <div class="field"><label>Saved place</label><select class="input" id="fDest">${destOpts}</select></div>
     <div class="field"><label>Label</label><input class="input" id="fLabel" maxlength="40" value="${esc(t.destination_label || '')}" placeholder="e.g. Friend's house"></div>
     <div class="field"><label>Look up miles by address (optional)</label>
-      <div class="inline"><input class="input" id="fAddr" placeholder="Address"><button class="soft" id="fCalc">Calc</button></div></div>
-    <div class="field"><label>Round-trip miles</label><input class="input" id="fMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${t.miles !== '' && t.miles != null ? Number(t.miles).toFixed(1) : ''}" placeholder="${Number(state.settings.default_miles).toFixed(1)}">
+      <div class="inline"><input class="input" id="fAddr" placeholder="Address"><button class="soft" id="fCalc">Calc</button></div><div id="fSpots" style="margin-top:10px"></div></div>
+    <div class="field"><label>Trip miles</label><input class="input" id="fMiles" type="number" inputmode="decimal" step="0.1" min="0" value="${t.miles !== '' && t.miles != null ? Number(t.miles).toFixed(1) : ''}" placeholder="${Number(state.settings.default_miles).toFixed(1)}">
       ${trip?.source ? `<div class="hint">${esc({ saved: 'Miles from the saved place', gps: 'Miles from an older GPS log', default: 'Default miles. Replace with the real number.', manual: 'Miles entered by a parent' }[trip.source] || '')}</div>` : ''}</div>
     <div class="field"><label>When</label><input class="input" id="fWhen" type="datetime-local" value="${toLocalInput(t.trip_at)}"></div>
     <div class="field"><label>Note</label><input class="input" id="fNote" maxlength="200" value="${esc(t.note || '')}"></div>
@@ -1247,20 +1235,24 @@ function openTripSheet(trip) {
     </div>
     <button class="soft" id="fCancel" style="width:100%;margin-top:10px">Cancel</button>`, (root) => {
     const q = (s) => root.querySelector(s);
+    let fRoute = null;           // looked-up address, so switching Home/School refills the miles
     const fillDestMiles = () => {
       const d = state.dests.find((x) => x.id === q('#fDest').value);
       if (d) { q('#fLabel').value = d.name; q('#fMiles').value = placeMiles(d, origin).toFixed(1); }
     };
     const drawOrigin = () => q('#fOrigin').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.o === origin));
-    q('#fOrigin').querySelectorAll('button').forEach((b) => b.onclick = () => { origin = b.dataset.o; drawOrigin(); fillDestMiles(); });
+    q('#fOrigin').querySelectorAll('button').forEach((b) => b.onclick = () => { origin = b.dataset.o; drawOrigin(); q('#fSpots').innerHTML = ''; if (fRoute) q('#fMiles').value = placeMiles(fRoute, origin).toFixed(1); else fillDestMiles(); });
     drawOrigin();
-    q('#fDest').onchange = fillDestMiles;
+    q('#fDest').onchange = () => { fRoute = null; q('#fSpots').innerHTML = ''; fillDestMiles(); };
     q('#fCalc').onclick = async () => {
       const addr = q('#fAddr').value.trim(); if (!addr) return toast('Enter an address');
       q('#fCalc').disabled = true; q('#fCalc').textContent = '…';
       try {
-        const g = await geocode(addr);
-        q('#fMiles').value = (await roundTripFromHome(g)).toFixed(1);
+        fRoute = null; q('#fSpots').innerHTML = '';
+        const res = await routeTo(addr);
+        const use = (o) => { fRoute = o; q('#fDest').value = ''; q('#fMiles').value = placeMiles(o, origin).toFixed(1); };
+        if (res.options?.length > 1) { toast('More than one spot matches. Tap the right one.'); showSpots(q('#fSpots'), res.options, origin, use); }
+        else use(res);
         if (!q('#fLabel').value) q('#fLabel').value = addr.split(',')[0].slice(0, 40);
       } catch (e) { fail(e); }
       finally { q('#fCalc').disabled = false; q('#fCalc').textContent = 'Calc'; }
@@ -1415,7 +1407,7 @@ function openDestSheet(dest) {
           q('#dSave').textContent = 'Measuring…';
           const out = await measureAllOnServer(false);
           const me = out?.places?.find((x) => x.name === name);
-          if (me?.error) toast(`Couldn't find ${name} on the map. Type the miles in instead.`, null, null, 6000);
+          if (me?.error) toast(/^More than one/.test(me.error) ? `${name}: ${me.error}` : `Couldn't find ${name} on the map. Type the miles in instead.`, null, null, 6000);
           else toast(isNew ? `${name} added` : 'Saved');
         } else toast(isNew ? `${name} added` : 'Saved');
         closeSheet(); renderSettings();
